@@ -60,13 +60,16 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
       >
         <Fragment slot="actions">
           {hasCookContent && (
-            <RecipeCookMode
-              client:only="react"
-              title={recipe.title}
-              meta={timing}
-              ingredients={cookIngredients}
-              instructions={recipe.instructions}
-            />
+            // Reserve the trigger's space before the client-only island mounts.
+            <div class="flex min-h-11 min-w-28 sm:justify-end">
+              <RecipeCookMode
+                client:only="react"
+                title={recipe.title}
+                meta={timing}
+                ingredients={cookIngredients}
+                instructions={recipe.instructions}
+              />
+            </div>
           )}
         </Fragment>
       </RecipeDetail>

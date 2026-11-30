@@ -139,6 +139,8 @@ describe("public recipe page", () => {
     expect(html).toMatch(/alt="Recipe photo for [^"]+ Soup" width="320" height="240"/);
     expect(html).toContain('href="https://cook.example.com"');
     expect(html).not.toContain("cook.example.com/soup");
+    expect(html).toContain('<div class="flex min-h-11 min-w-28 sm:justify-end">');
+    expect(html).not.toMatch(/<button\b/);
     const islandProps = html.match(/<astro-island[^>]+component-export="RecipeCookMode"[^>]+props="([^"]+)"/)?.[1];
     expect(islandProps).toBeDefined();
     const entities = { "&quot;": '"', "&lt;": "<", "&gt;": ">", "&amp;": "&", "&#39;": "'" };
