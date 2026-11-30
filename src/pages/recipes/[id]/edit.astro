@@ -1,6 +1,7 @@
 ---
 import PageHeader from "@/components/ui/PageHeader.astro";
 import { env } from "cloudflare:workers";
+import { actions } from "astro:actions";
 import { and, asc, eq } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import RecipeForm, {
@@ -9,6 +10,7 @@ import RecipeForm, {
 } from "@/components/recipes/RecipeForm";
 import { formatQuantityForInput } from "@/lib/quantity/quantity";
 import { ownerRecipeImageUrl } from "@/lib/recipes/recipe-photos";
+import { isRecipeSharingEnabled } from "@/lib/recipes/recipe-sharing-flag";
 import {
   createDb,
   ingredient,
@@ -38,7 +40,7 @@ if (recipeRows.length === 0) {
 }
 const r = recipeRows[0]!;
 
-const [ingredients, instructions, tagLinks, allTags] = await Promise.all([
+const [ingredients, instructions, tagLinks, allTags, canPublish, sharing] = await Promise.all([
   db
     .select({
       displayText: recipeIngredient.displayText,
@@ -67,6 +69,8 @@ const [ingredients, instructions, tagLinks, allTags] = await Promise.all([
     .from(tag)
     .where(eq(tag.userId, user.id))
     .orderBy(asc(tag.name)),
+  isRecipeSharingEnabled(env.FLAGS),
+  r.isPublic ? Astro.callAction(actions.recipes.getSharingState, { id }) : null,
 ]);
 
 const ingredientDrafts: RecipeIngredientDraft[] = ingredients.map((i) => ({
@@ -125,6 +129,15 @@ const initial: RecipeFormInitial = {
       </div>
     </PageHeader>
 
-    <RecipeForm client:load mode="edit" initial={initial} allTags={allTags} />
+    <RecipeForm
+      client:load
+      mode="edit"
+      initial={initial}
+      allTags={allTags}
+      sharing={canPublish || (sharing?.data?.isPublic ?? r.isPublic) ? {
+        canPublish,
+        initialState: sharing?.data ?? { isPublic: r.isPublic, publicUrl: null },
+      } : undefined}
+    />
   </div>
 </AppLayout>

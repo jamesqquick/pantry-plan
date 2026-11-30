@@ -1,7 +1,7 @@
 import { ActionError, defineAction } from "astro:actions";
 import { env } from "cloudflare:workers";
 import { createId } from "@paralleldrive/cuid2";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { recipe, type Db } from "@/db";
 import { recipeIdSchema } from "@/features/recipes/recipes.schemas";
 import { isRecipeSharingEnabled } from "@/lib/recipes/recipe-sharing-flag";
@@ -31,9 +31,13 @@ function sharingState(row: SharingRow, origin?: string) {
     publicSlug: row.publicSlug,
     publishedAt: row.publishedAt?.toISOString() ?? null,
     publicUrl: row.isPublic && row.publicSlug !== null
-      ? new URL(`/r/${encodeURIComponent(row.publicSlug)}`, origin ?? new URL(env.AUTH_URL).origin).href
+      ? publicRecipeUrl(row.publicSlug, origin ?? new URL(env.AUTH_URL).origin)
       : null,
   };
+}
+
+function publicRecipeUrl(slug: string, origin: string) {
+  return new URL(`/r/${encodeURIComponent(slug)}`, origin).href;
 }
 
 function isPublicSlugConflict(error: unknown): boolean {
@@ -46,15 +50,21 @@ function isPublicSlugConflict(error: unknown): boolean {
   return false;
 }
 
-async function setVisibility(db: Db, id: string, userId: string, isPublic: boolean) {
+async function updateSharing(db: Db, id: string, userId: string, operation: "reserve" | "publish" | "unpublish") {
   const publishedAt = Date.now();
   for (let attempt = 0; attempt < MAX_PUBLISH_ATTEMPTS; attempt++) {
-    const update = db.update(recipe).set(isPublic ? {
-      isPublic: true,
-      publicSlug: sql`coalesce(${recipe.publicSlug}, ${createId()})`,
-      publishedAt: sql`coalesce(${recipe.publishedAt}, ${publishedAt})`,
-    } : { isPublic: false })
-      .where(and(ownedRecipe(id, userId), eq(recipe.isPublic, !isPublic)))
+    const values = operation === "unpublish"
+      ? { isPublic: false }
+      : {
+          publicSlug: sql`coalesce(${recipe.publicSlug}, ${createId()})`,
+          ...(operation === "publish" ? {
+            isPublic: true,
+            publishedAt: sql`coalesce(${recipe.publishedAt}, ${publishedAt})`,
+          } : {}),
+        };
+    const condition = operation === "reserve" ? isNull(recipe.publicSlug) : eq(recipe.isPublic, operation === "unpublish");
+    const update = db.update(recipe).set(values)
+      .where(and(ownedRecipe(id, userId), condition))
       .returning({ id: recipe.id });
 
     try {
@@ -64,7 +74,7 @@ async function setVisibility(db: Db, id: string, userId: string, isPublic: boole
       if (!row) throwNotFound("Recipe not found.");
       return { row, changed: updated.length > 0 };
     } catch (error) {
-      if (!isPublic || !isPublicSlugConflict(error)) throw error;
+      if (operation === "unpublish" || !isPublicSlugConflict(error)) throw error;
     }
   }
   throw new ActionError({
@@ -74,6 +84,22 @@ async function setVisibility(db: Db, id: string, userId: string, isPublic: boole
 }
 
 export const recipeSharingActions = {
+  prepareSharingLink: defineAction({
+    input: sharingInput,
+    handler: ({ id }, ctx) => withSafeActionError("recipes.prepareSharingLink", "Could not create a sharing link. Please try again.", async () => {
+      const user = requireUser(ctx);
+      if (!await isRecipeSharingEnabled(env.FLAGS)) {
+        throw new ActionError({ code: "FORBIDDEN", message: "Recipe sharing is unavailable." });
+      }
+      const origin = new URL(env.AUTH_URL).origin;
+      const { row } = await updateSharing(getDb(), id, user.id, "reserve");
+      if (row.publicSlug === null) {
+        throw new ActionError({ code: "INTERNAL_SERVER_ERROR", message: "Could not create a sharing link. Please try again." });
+      }
+      return { ...sharingState(row, origin), publicUrl: publicRecipeUrl(row.publicSlug, origin) };
+    }),
+  }),
+
   getSharingState: defineAction({
     input: sharingInput,
     handler: ({ id }, ctx) => withSafeActionError("recipes.getSharingState", "Could not read recipe sharing status.", async () => {
@@ -92,7 +118,7 @@ export const recipeSharingActions = {
         throw new ActionError({ code: "FORBIDDEN", message: "Recipe sharing is unavailable." });
       }
       const origin = new URL(env.AUTH_URL).origin;
-      const { row, changed } = await setVisibility(getDb(), id, user.id, true);
+      const { row, changed } = await updateSharing(getDb(), id, user.id, "publish");
       return { ...sharingState(row, origin), changed };
     }),
   }),
@@ -101,7 +127,7 @@ export const recipeSharingActions = {
     input: sharingInput,
     handler: ({ id }, ctx) => withSafeActionError("recipes.unpublish", "Could not unpublish the recipe. Please try again.", async () => {
       const user = requireUser(ctx);
-      const { row, changed } = await setVisibility(getDb(), id, user.id, false);
+      const { row, changed } = await updateSharing(getDb(), id, user.id, "unpublish");
       return { ...sharingState(row), changed };
     }),
   }),

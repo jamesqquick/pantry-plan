@@ -108,7 +108,7 @@ it.each([
   expect((await recipes.getSharingState.orThrow.call(ctx, input)).publicUrl).toBe(publicUrl);
 });
 
-it.each(["getSharingState", "publish", "unpublish"] as const)(
+it.each(["getSharingState", "prepareSharingLink", "publish", "unpublish"] as const)(
   "%s rejects anonymous users, non-owners (including admins), and missing recipes",
   async (name) => {
     const action = recipes[name];
@@ -126,7 +126,7 @@ it.each(["getSharingState", "publish", "unpublish"] as const)(
   },
 );
 
-it.each(["getSharingState", "publish", "unpublish"] as const)("%s validates the recipe ID before touching D1", async (name) => {
+it.each(["getSharingState", "prepareSharingLink", "publish", "unpublish"] as const)("%s validates the recipe ID before touching D1", async (name) => {
   const prepare = vi.spyOn(test.binding, "prepare");
   for (const payload of [{}, { id: "" }, { id: 123 }, { id: "a".repeat(101) }]) {
     const result = await recipes[name].call(context(), payload as typeof input);
@@ -134,6 +134,21 @@ it.each(["getSharingState", "publish", "unpublish"] as const)("%s validates the 
   }
   expect(prepare).not.toHaveBeenCalled();
   expect(runtime.getBooleanValue).not.toHaveBeenCalled();
+});
+
+it("reserves a stable link without publishing or assigning a publication date", async () => {
+  const ctx = context();
+  const [first, second] = await Promise.all([
+    recipes.prepareSharingLink.orThrow.call(ctx, input),
+    recipes.prepareSharingLink.orThrow.call(ctx, input),
+  ]);
+  expect(second).toEqual(first);
+  const privateRecipe = await recipes.getSharingState.orThrow.call(ctx, input);
+  expect(privateRecipe).toEqual({ ...privateState, publicSlug: expect.any(String) });
+  expect(savedRow()).toMatchObject({ isPublic: 0, publishedAt: null });
+  runtime.getBooleanValue.mockResolvedValueOnce(false);
+  await expect(recipes.prepareSharingLink.orThrow.call(ctx, input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect((await recipes.publish.orThrow.call(ctx, input)).publicUrl).toBe(first.publicUrl);
 });
 
 it.each(["missing", "off", "rejected"] as const)("blocks publish with a %s flag and still allows read and revoke", async (flag) => {

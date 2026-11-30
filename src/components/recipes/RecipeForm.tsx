@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { actions } from "astro:actions";
 import { ChevronDown } from "lucide-react";
 import { INGREDIENT_UNITS, type IngredientUnit } from "@/db/schema/enums";
@@ -24,6 +24,8 @@ import type { RecipeIngredientItemInput } from "@/features/recipes/recipe-ingred
 import { SortableRecipeList } from "./SortableRecipeList";
 import { useRecipeEditorRows } from "./useRecipeEditorRows";
 import { RecipePhotoFields } from "./RecipePhotoFields";
+import { RecipeSharing, type RecipeSharingSettings } from "./RecipeSharing";
+import { recipeVisibilityToastKey } from "./RecipeVisibilityToast";
 
 export type RecipeFormMode = "create" | "edit";
 
@@ -57,6 +59,7 @@ export interface RecipeFormProps {
   initial: RecipeFormInitial;
   allTags: { id: string; name: string }[];
   onBusyChange?: (busy: boolean) => void;
+  sharing?: RecipeSharingSettings;
 }
 
 /** Blank ingredient row for the repeater. */
@@ -84,6 +87,7 @@ export default function RecipeForm({
   initial,
   allTags,
   onBusyChange,
+  sharing,
 }: RecipeFormProps) {
   const [title, setTitle] = useState(initial.title);
   const [sourceUrl, setSourceUrl] = useState(initial.sourceUrl);
@@ -110,6 +114,9 @@ export default function RecipeForm({
   const [newTagNames, setNewTagNames] = useState<string[]>([]);
 
   const [pending, setPending] = useState(false);
+  const saving = useRef(false);
+  const [savedSharing, setSavedSharing] = useState(sharing?.initialState);
+  const [draftPublic, setDraftPublic] = useState(sharing?.initialState.isPublic ?? false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [invalidFieldId, setInvalidFieldId] = useState<string | null>(null);
@@ -155,7 +162,7 @@ export default function RecipeForm({
 
   async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending) return;
+    if (saving.current) return;
     setError(null);
     setFieldErrors({});
     setInvalidFieldId(null);
@@ -244,10 +251,23 @@ export default function RecipeForm({
       return;
     }
 
+    saving.current = true;
     setPending(true);
     let recipeSaved = false;
+    let navigating = false;
+    let revoked = sharing?.initialState.isPublic === true && savedSharing?.isPublic === false;
     try {
       let recipeId = savedRecipeId ?? (mode === "edit" ? initial.id : undefined);
+      // Revoke access before saving edits intended for a private recipe.
+      if (mode === "edit" && recipeId && savedSharing?.isPublic && !draftPublic) {
+        const { data, error } = await actions.recipes.unpublish({ id: recipeId });
+        if (error || !data) {
+          setError(error?.message || "Could not make the recipe private. Your edits were not saved.");
+          return;
+        }
+        setSavedSharing(data);
+        revoked = true;
+      }
       if (mode === "create" && !recipeId) {
         const { data, error: err } = await actions.recipes.create(payload);
         if (err) {
@@ -255,14 +275,12 @@ export default function RecipeForm({
           if ("fields" in err && err.fields) {
             showFieldErrors(err.fields as Record<string, string[]>);
           }
-          setPending(false);
           return;
         }
         if (data) recipeId = data.id;
       } else {
         if (!recipeId) {
           setError("Missing recipe id");
-          setPending(false);
           return;
         }
         const { data, error: err } = await actions.recipes.update({
@@ -270,11 +288,11 @@ export default function RecipeForm({
           id: recipeId,
         });
         if (err) {
-          setError(err.message || "Could not update recipe");
+          const message = err.message || "Could not update recipe";
+          setError(revoked ? `The recipe is now private, but the other edits were not saved. ${message}` : message);
           if ("fields" in err && err.fields) {
             showFieldErrors(err.fields as Record<string, string[]>);
           }
-          setPending(false);
           return;
         }
         if (data) recipeId = data.id;
@@ -289,14 +307,40 @@ export default function RecipeForm({
         const { error: uploadError } = await actions.recipes.uploadPhoto(formData);
         if (uploadError) {
           setError(`Recipe saved, but the photo upload failed: ${uploadError.message}. Save again to retry.`);
-          setPending(false);
           return;
         }
       }
+      let published = false;
+      if (mode === "edit" && draftPublic && savedSharing && !savedSharing.isPublic) {
+        const { data, error } = await actions.recipes.publish({ id: recipeId }).catch(() => ({ data: undefined, error: undefined }));
+        if (error || !data) {
+          const message = error?.message || "Could not make the recipe public.";
+          setError(`Recipe saved, but visibility did not change. ${message} Save again to retry.`);
+          return;
+        }
+        setSavedSharing(data);
+        published = true;
+      }
+      if (published || revoked) {
+        try {
+          sessionStorage.setItem(recipeVisibilityToastKey(recipeId), published ? "public" : "private");
+        } catch {
+          // Continue to the saved recipe when browser storage is unavailable.
+        }
+      }
       window.location.href = `/recipes/${recipeId}`;
+      navigating = true;
     } catch {
-      setError(recipeSaved && photo ? "Recipe saved, but the photo upload failed. Save again to retry." : "Could not save recipe. Please try again.");
-      setPending(false);
+      if (recipeSaved && photo) {
+        setError("Recipe saved, but the photo upload failed. Save again to retry.");
+      } else {
+        setError(revoked ? "The recipe is now private, but the other edits could not be saved. Please try again." : "Could not save recipe. Please try again.");
+      }
+    } finally {
+      if (!navigating) {
+        saving.current = false;
+        setPending(false);
+      }
     }
   }
 
@@ -382,6 +426,17 @@ export default function RecipeForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-8" noValidate>
+      {mode === "edit" && initial.id && sharing && savedSharing && (
+        <RecipeSharing
+          recipeId={initial.id}
+          canPublish={sharing.canPublish}
+          isPublic={draftPublic}
+          publicUrl={savedSharing.publicUrl}
+          savedIsPublic={savedSharing.isPublic}
+          pending={pending}
+          onToggle={() => setDraftPublic((value) => !value)}
+        />
+      )}
       <section className="space-y-4">
         <div className={mode === "edit" ? "flex flex-col gap-5 md:flex-row md:items-start" : ""}>
           {mode === "edit" && (

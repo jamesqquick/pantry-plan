@@ -5,6 +5,7 @@ import AppLayout from "@/layouts/AppLayout.astro";
 import RecipeActions from "@/components/recipes/RecipeActions";
 import { RecipeCookMode } from "@/components/recipes/RecipeCookMode";
 import RecipeDetail from "@/components/recipes/RecipeDetail.astro";
+import { RecipeVisibilityToast } from "@/components/recipes/RecipeVisibilityToast";
 import { TagBadge } from "@/components/ui/TagBadge";
 import { renderMarkdownToHtml } from "@/features/markdown/render-markdown";
 import { ownerRecipeImageUrl } from "@/lib/recipes/recipe-photos";
@@ -164,4 +165,5 @@ const steps = instructions.map((instruction) => instruction.text);
       </section>
     )}
   </RecipeDetail>
+  <RecipeVisibilityToast client:load recipeId={r.id} />
 </AppLayout>

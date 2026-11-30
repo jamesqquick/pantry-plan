@@ -1,7 +1,9 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import type { ActionAPIContext } from "astro:actions";
 import { createContext } from "astro/middleware";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/d1";
+import { recipeSharingActions } from "@/actions/recipe-sharing";
 import PublicRecipePage from "@/pages/r/[slug]/index.astro";
 import { GET as publicPhoto, HEAD as publicPhotoHead } from "@/pages/r/[slug]/photo";
 import { GET as ownerPhoto, HEAD as ownerPhotoHead } from "@/pages/recipe-photos/[id]";
@@ -9,6 +11,11 @@ import { getPublicRecipe } from "./public-recipe";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
 vi.mock("cloudflare:workers", () => ({ env: runtime.env }));
+vi.mock("astro:actions", async () => {
+  const { defineAction } = await import("../../../node_modules/astro/dist/actions/runtime/server.js");
+  const { ActionError } = await import("../../../node_modules/astro/dist/actions/runtime/client.js");
+  return { defineAction, ActionError };
+});
 vi.mock("astro:transitions", async () => {
   const { createComponent, render } = await import("astro/compiler-runtime");
   return { ClientRouter: createComponent(() => render``) };
@@ -115,6 +122,33 @@ async function expectNotFound(response: Response, { page = false, head = false }
 }
 
 describe("public recipe page", () => {
+  it("serves the action's exact link and photo only while published, including after republishing", async () => {
+    const id = "private-recipe-id";
+    test.sqlite.prepare("UPDATE Recipe SET isPublic = 0, publicSlug = NULL, publishedAt = NULL WHERE id = ?").run(id);
+    const url = new URL(`${origin}/_actions/recipes.publish`);
+    const ctx = {
+      [Symbol.for("astro.actionAPIContext")]: true,
+      request: new Request(url),
+      url,
+      locals: { user: { id: "private-owner-id", role: "USER" } },
+    } as unknown as ActionAPIContext;
+    const { publicSlug, publicUrl } = await recipeSharingActions.publish.orThrow.call(ctx, { id });
+    expect(publicUrl).toBe(`${origin}/r/${publicSlug}`);
+    expect((await recipeSharingActions.getSharingState.orThrow.call(ctx, { id })).publicUrl).toBe(publicUrl);
+    expect((await page(publicSlug!)).status).toBe(200);
+    expect((await photo(publicSlug!)).status).toBe(200);
+
+    flags.mockResolvedValue(false);
+    expect((await recipeSharingActions.unpublish.orThrow.call(ctx, { id })).isPublic).toBe(false);
+    flags.mockResolvedValue(true);
+    await expectNotFound(await page(publicSlug!), { page: true });
+    await expectNotFound(await photo(publicSlug!));
+
+    expect((await recipeSharingActions.publish.orThrow.call(ctx, { id })).publicUrl).toBe(publicUrl);
+    expect((await page(publicSlug!)).status).toBe(200);
+    expect((await photo(publicSlug!)).status).toBe(200);
+  });
+
   it("projects only public fields and renders text, order, measurements, and checked media", async () => {
     const projected = await getPublicRecipe(test.db, runtime.env.RECIPE_PHOTOS, slug, [new URL(origin)]);
     expect(projected).toEqual({
