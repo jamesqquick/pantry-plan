@@ -138,23 +138,19 @@ it("copies without a photo or unsafe source attribution when the object is missi
   });
 });
 
-it("deduplicates simultaneous saves and cleans up only the losing staged photo", async () => {
-  let release!: () => void;
-  const bothStaging = new Promise<void>((resolve) => { release = resolve; });
-  let attempts = 0;
-  bucket.put.mockImplementation(async (key, body) => {
-    if (++attempts === 2) release();
-    await bothStaging;
-    await storePhoto(key, body);
-  });
-  const [first, second] = await Promise.all([save(), save()]);
-  expect(second).toEqual(first);
-  expect(await save()).toEqual(first);
-  expect(attempts).toBe(2);
-  expect(await test.db.select().from(recipe)).toHaveLength(2);
-  expect([...photos.keys()].sort()).toEqual([sourceKey, `recipe-photos/${first.id}`].sort());
-  expect(bucket.delete).toHaveBeenCalledTimes(1);
-  expect(queueRecipeIndexSync).toHaveBeenCalledTimes(1);
+it("creates an independent private copy each time a visitor saves", async () => {
+  const first = await save();
+  const second = await save();
+  expect(second.id).not.toBe(first.id);
+  const copies = await test.db.select().from(recipe).where(eq(recipe.userId, "visitor"));
+  expect(copies).toHaveLength(2);
+  for (const copy of copies) {
+    expect(copy.isPublic).toBe(false);
+    expect(copy.imageStorageKey).toBe(`recipe-photos/${copy.id}`);
+    expect(photos.get(`recipe-photos/${copy.id}`)).toBe("photo bytes");
+  }
+  expect(bucket.delete).not.toHaveBeenCalled();
+  expect(queueRecipeIndexSync).toHaveBeenCalledTimes(2);
 });
 
 it.each(["revoke", "delete", "R2 failure", "D1 failure"])("cleans up a staged photo after %s", async (failure) => {
@@ -186,7 +182,9 @@ it("keeps the staged photo when the write committed but its response was lost", 
       throw new Error("Simulated lost D1 response");
     });
   const result = await save();
-  expect(await save()).toEqual(result);
+  expect(await test.db.select().from(recipe).where(eq(recipe.id, result.id)).get()).toMatchObject({
+    imageStorageKey: `recipe-photos/${result.id}`,
+  });
   expect(photos.get(`recipe-photos/${result.id}`)).toBe("photo bytes");
   expect(bucket.delete).not.toHaveBeenCalled();
   expect(queueRecipeIndexSync).toHaveBeenCalledTimes(1);

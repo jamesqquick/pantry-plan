@@ -26,8 +26,6 @@ export const savePublicRecipe = defineAction({
 
     const db = getDb();
     const scope = publicRecipeWhere(slug);
-    const savedRecipe = () => db.select({ id: recipe.id }).from(recipe)
-      .where(and(eq(recipe.userId, user.id), eq(recipe.savedFromPublicSlug, slug))).get();
     const [sourceRows, ingredients, instructions] = await db.batch([
       db.select({
         id: recipe.id,
@@ -55,8 +53,6 @@ export const savePublicRecipe = defineAction({
     const [source] = sourceRows;
     if (!source) throwNotFound(UNAVAILABLE);
     if (source.userId === user.id) return { id: source.id, kind: "owned" as const };
-    const existing = await savedRecipe();
-    if (existing) return { id: existing.id, kind: "saved" as const };
 
     const copyId = createId();
     const { bucket } = getPhotoStorage();
@@ -68,7 +64,6 @@ export const savePublicRecipe = defineAction({
         if (photo) {
           const headers = recipePhotoHeaders(photo);
           if (headers) {
-            // Each attempt stages its own photo. A losing save cannot remove the winner's photo.
             copyKey = recipePhotoKey(copyId);
             await bucket.put(copyKey, photo.body, {
               httpMetadata: { contentType: headers.get("content-type")!, cacheControl: "no-store" },
@@ -98,7 +93,6 @@ export const savePublicRecipe = defineAction({
           prepTimeMinutes: source.prepTimeMinutes,
           cookTimeMinutes: source.cookTimeMinutes,
           totalTimeMinutes: source.totalTimeMinutes,
-          savedFromPublicSlug: slug,
         }),
         ...chunkRows(instructions.map((row, sortOrder) => ({ ...row, recipeId: copyId, sortOrder })), 4)
           .map((rows) => db.insert(recipeInstruction).values(rows)),
@@ -107,15 +101,13 @@ export const savePublicRecipe = defineAction({
       ]);
     } catch (error) {
       // If D1 committed but the response was lost, keep the photo referenced by the saved recipe.
-      const winner = await savedRecipe();
-      if (winner?.id === copyId) {
-        await queueSearchSync(ctx, db, [copyId]);
-        return { id: copyId, kind: "saved" as const };
+      const saved = await db.select({ id: recipe.id }).from(recipe)
+        .where(and(eq(recipe.id, copyId), eq(recipe.userId, user.id))).get();
+      if (!saved) {
+        if (copyKey) await removeRecipePhoto(bucket, copyKey);
+        if (!await stillPublic.get()) throwNotFound(UNAVAILABLE);
+        throw error;
       }
-      if (copyKey) await removeRecipePhoto(bucket, copyKey);
-      if (!await stillPublic.get()) throwNotFound(UNAVAILABLE);
-      if (winner) return { id: winner.id, kind: "saved" as const };
-      throw error;
     }
 
     await queueSearchSync(ctx, db, [copyId]);

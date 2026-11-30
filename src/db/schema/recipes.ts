@@ -29,7 +29,6 @@ export const recipe = sqliteTable(
     notes: text("notes"),
     isPublic: integer("isPublic", { mode: "boolean" }).notNull().default(false),
     publicSlug: text("publicSlug"),
-    savedFromPublicSlug: text("savedFromPublicSlug"),
     publishedAt: integer("publishedAt", { mode: "timestamp_ms" }),
     lastViewedAt: integer("lastViewedAt", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
@@ -39,7 +38,6 @@ export const recipe = sqliteTable(
     index("Recipe_userId_idx").on(t.userId),
     index("Recipe_userId_lastViewedAt_idx").on(t.userId, t.lastViewedAt),
     uniqueIndex("Recipe_publicSlug_key").on(t.publicSlug),
-    uniqueIndex("Recipe_userId_savedFromPublicSlug_key").on(t.userId, t.savedFromPublicSlug),
   ]
 );
 
