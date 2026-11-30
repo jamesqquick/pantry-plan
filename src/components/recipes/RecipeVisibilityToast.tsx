@@ -4,16 +4,28 @@ export function recipeVisibilityToastKey(recipeId: string) {
   return `recipe-visibility-saved:${recipeId}`;
 }
 
+export function publicRecipeSavedToastKey(recipeId: string) {
+  return `public-recipe-saved:${recipeId}`;
+}
+
 export function RecipeVisibilityToast({ recipeId }: { recipeId: string }) {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     const key = recipeVisibilityToastKey(recipeId);
+    const savedKey = publicRecipeSavedToastKey(recipeId);
     try {
-      const saved = sessionStorage.getItem(key);
+      const visibility = sessionStorage.getItem(key);
+      const wasSaved = sessionStorage.getItem(savedKey) === "true";
       sessionStorage.removeItem(key);
-      if (saved !== "public" && saved !== "private") return;
-      setMessage(`Recipe is now ${saved}.`);
+      sessionStorage.removeItem(savedKey);
+      if (wasSaved) {
+        setMessage("Recipe saved.");
+      } else if (visibility === "public" || visibility === "private") {
+        setMessage(`Recipe is now ${visibility}.`);
+      } else {
+        return;
+      }
       const timeout = window.setTimeout(() => setMessage(""), 3000);
       return () => window.clearTimeout(timeout);
     } catch {

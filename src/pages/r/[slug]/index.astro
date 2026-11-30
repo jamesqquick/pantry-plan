@@ -4,6 +4,7 @@ import PublicRecipeAccountLinks from "@/components/recipes/PublicRecipeAccountLi
 import PublicRecipePromotion from "@/components/recipes/PublicRecipePromotion.astro";
 import { RecipeCookMode } from "@/components/recipes/RecipeCookMode";
 import RecipeDetail from "@/components/recipes/RecipeDetail.astro";
+import { SavePublicRecipe } from "@/components/recipes/SavePublicRecipe";
 import { createDb } from "@/db";
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import { canReadPublicRecipe, getPublicRecipe } from "@/lib/recipes/public-recipe";
@@ -78,6 +79,7 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
         instructions={recipe.instructions}
       >
         <Fragment slot="actions">
+          <SavePublicRecipe client:only="react" slug={slug} />
           {hasCookContent && (
             // Reserve the trigger's space before the client-only island mounts.
             <div class="flex min-h-11 min-w-28 sm:justify-end">
@@ -92,7 +94,7 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
           )}
         </Fragment>
       </RecipeDetail>
-      <PublicRecipePromotion />
+      {!Astro.locals.session && <PublicRecipePromotion />}
     </main>
   </div>
 </BaseLayout>

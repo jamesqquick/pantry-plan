@@ -220,12 +220,26 @@ describe("browser session middleware", () => {
     },
   );
 
-  it.each([
-    ["/r/invalid", "/r/[slug]", "GET"],
-    ["/r/invalid/photo", "/r/[slug]/photo", "HEAD"],
-  ])("dispatches %s without looking up the visitor's session", async (path, routePattern, method) => {
-    const { context, next, rendered } = request(path, { method, headers: { cookie: await signUp() } });
-    Object.assign(context, { routePattern });
+  it("looks up the visitor's session for the public recipe page", async () => {
+    const { context, next, rendered } = request("/r/example", { headers: { cookie: await signUp() } });
+    Object.assign(context, { routePattern: "/r/[slug]" });
+    expect(await onRequest(context, next)).toBe(rendered);
+    expect(context.locals.session?.userId).toBe(context.locals.user?.id);
+    expect(context.locals.session).not.toBeNull();
+    expect(createAuth).toHaveBeenCalledOnce();
+  });
+
+  it("dispatches the public recipe page without auth when there is no session cookie", async () => {
+    const { context, next, rendered } = request("/r/example");
+    Object.assign(context, { routePattern: "/r/[slug]" });
+    expect(await onRequest(context, next)).toBe(rendered);
+    expect(context.locals.session).toBeNull();
+    expect(createAuth).not.toHaveBeenCalled();
+  });
+
+  it("dispatches the public recipe photo without looking up the visitor's session", async () => {
+    const { context, next, rendered } = request("/r/example/photo", { method: "HEAD", headers: { cookie: await signUp() } });
+    Object.assign(context, { routePattern: "/r/[slug]/photo" });
     expect(await onRequest(context, next)).toBe(rendered);
     expect(context.locals.session).toBeNull();
     expect(createAuth).not.toHaveBeenCalled();
