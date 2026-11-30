@@ -1,5 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
+import PublicRecipeAccountLinks from "@/components/recipes/PublicRecipeAccountLinks.astro";
+import PublicRecipePromotion from "@/components/recipes/PublicRecipePromotion.astro";
 import { RecipeCookMode } from "@/components/recipes/RecipeCookMode";
 import RecipeDetail from "@/components/recipes/RecipeDetail.astro";
 import { createDb } from "@/db";
@@ -40,9 +42,8 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
           <a href="/" aria-label="Quick Pantry home" class="inline-flex min-h-11 shrink-0 items-center font-editorial text-2xl leading-none tracking-[-0.04em] text-header-logo sm:text-[1.75rem]">
             Quick Pantry
           </a>
-          <nav aria-label="Account navigation" class="flex items-center gap-3 sm:gap-5">
-            <a href="/login" class="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold hover:underline underline-offset-4">Sign in</a>
-            <a href="/register" class="btn-secondary min-h-11! whitespace-nowrap">Sign up</a>
+          <nav aria-label="Account navigation" class="flex items-center gap-3 sm:gap-5 print:hidden">
+            <PublicRecipeAccountLinks placement="header" />
           </nav>
         </div>
       </div>
@@ -73,6 +74,7 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
           )}
         </Fragment>
       </RecipeDetail>
+      <PublicRecipePromotion />
     </main>
   </div>
 </BaseLayout>

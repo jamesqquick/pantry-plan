@@ -1,0 +1,25 @@
+---
+interface Props {
+  placement: "header" | "footer";
+}
+
+const { placement } = Astro.props;
+const isSignedIn = Boolean(Astro.locals.session);
+---
+
+<a
+  href={isSignedIn ? "/recipes" : "/register"}
+  data-cta-placement={placement}
+  class="btn-primary min-h-11! whitespace-nowrap"
+>
+  {isSignedIn ? "My recipes" : "Get started"}
+</a>
+{!isSignedIn && (
+  <a
+    href="/login"
+    data-cta-placement={placement}
+    class="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring"
+  >
+    Sign in
+  </a>
+)}

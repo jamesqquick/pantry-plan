@@ -1,0 +1,37 @@
+---
+import PublicRecipeAccountLinks from "@/components/recipes/PublicRecipeAccountLinks.astro";
+---
+
+<section
+  aria-label="About Quick Pantry"
+  class="mt-12 rounded-2xl border border-header-border bg-header p-5 font-ui sm:mt-16 sm:p-8 lg:p-10 print:hidden"
+>
+  <h2 class="font-editorial text-3xl leading-tight tracking-tight sm:text-4xl">
+    Give your favorite recipes a home.
+  </h2>
+
+  <ul role="list" class="mt-5 grid gap-5 border-t border-header-border pt-5 md:grid-cols-3 md:gap-8">
+    <li>
+      <h3 class="font-editorial text-xl">Collect recipes</h3>
+      <p class="mt-1 text-sm leading-relaxed">
+        Add your own recipe or paste a recipe link. Review the imported draft before saving it to your collection.
+      </p>
+    </li>
+    <li>
+      <h3 class="font-editorial text-xl">Track customer orders</h3>
+      <p class="mt-1 text-sm leading-relaxed">
+        Keep customer requests, due dates, and pickup or delivery details together. Update each order's status as you go.
+      </p>
+    </li>
+    <li>
+      <h3 class="font-editorial text-xl">Make a grocery list</h3>
+      <p class="mt-1 text-sm leading-relaxed">
+        Quick Pantry combines the ingredients from your planned recipes into one grocery list.
+      </p>
+    </li>
+  </ul>
+
+  <div class="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
+    <PublicRecipeAccountLinks placement="footer" />
+  </div>
+</section>
