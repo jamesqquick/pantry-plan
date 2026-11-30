@@ -6,9 +6,8 @@ import userEvent from "@testing-library/user-event";
 import { RecipeCookMode } from "./RecipeCookMode";
 
 const recipe = {
-  recipeId: "pasta",
+  reviewQuantitiesHref: "/recipes/pasta/edit#recipe-ingredients",
   title: "Weeknight Pasta",
-  servings: 4,
   meta: [
     { label: "Cook", value: "20m" },
   ],
@@ -63,25 +62,27 @@ afterEach(() => {
 });
 
 describe("RecipeCookMode", () => {
-  it("updates batch quantities and servings instantly without changing steps or timing", async () => {
+  it("updates batch quantities without changing steps or timing", async () => {
     const user = userEvent.setup();
     render(<RecipeCookMode {...recipe} />);
     await user.click(screen.getByRole("button", { name: "Cook mode" }));
 
-    for (const [scale, amount, servings] of [
-      [0.5, "1 cup flour", 2], [1.5, "3 cups flour", 6],
-      [2, "4 cups flour", 8], [3, "6 cups flour", 12], [4, "8 cups flour", 16],
+    for (const [scale, amount] of [
+      [0.5, "1 cup flour"], [1.5, "3 cups flour"],
+      [2, "4 cups flour"], [3, "6 cups flour"], [4, "8 cups flour"],
     ] as const) {
       await user.click(screen.getByRole("radio", { name: `${scale}×` }));
       screen.getByRole("checkbox", { name: amount });
-      expect(screen.getByRole("status").textContent).toContain(`Makes ${servings} servings`);
+      expect(screen.getByRole("status").textContent).toBe("");
       screen.getByText("20m");
+      expect(screen.queryByText(/recipe timing/i)).toBeNull();
       screen.getByRole("checkbox", { name: "Step 1: Mix the dough." });
     }
-    screen.getByText(/Steps and timing are for the original batch/);
+    expect(screen.getByRole("dialog").querySelector("header")?.textContent).not.toContain("batch");
+    expect(screen.queryByText(/Makes .* servings/)).toBeNull();
     await user.click(screen.getByRole("radio", { name: "1×, original batch" }));
     screen.getByRole("checkbox", { name: "2 cups flour" });
-    expect(screen.queryByText(/Steps and timing are for the original batch/)).toBeNull();
+    expect(screen.queryByText(/recipe timing/i)).toBeNull();
   });
 
   it("keeps checked state, DOM identity, focus, and the wake lock when scale changes", async () => {
@@ -117,42 +118,15 @@ describe("RecipeCookMode", () => {
       { id: "salt", quantity: null, unit: null, displayText: "Salt to taste" },
     ]} />);
     await user.click(screen.getByRole("button", { name: "Cook mode" }));
-    expect(screen.queryByText("Check amount")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Salt to taste" }).hasAttribute("aria-describedby")).toBe(false);
     await user.click(screen.getByRole("radio", { name: "2×" }));
     screen.getByRole("checkbox", { name: "2 cups flour" });
-    screen.getByRole("checkbox", { name: "1½ cups milk" });
-    screen.getByRole("checkbox", { name: "2-3 cloves garlic" });
-    screen.getByRole("checkbox", { name: "Salt to taste" });
-    expect(screen.getAllByText("Check amount")).toHaveLength(3);
-    screen.getByText("1 ingredient amount adjusted. 3 need checking.");
+    for (const name of ["1½ cups milk", "2-3 cloves garlic", "Salt to taste"]) {
+      screen.getByRole("checkbox", { name, description: /Check amount/ });
+    }
+    expect(screen.getByRole("status").textContent).toBe("Check 3 ingredient amounts.");
     expect(screen.getByRole("link", { name: "Review quantities" }).getAttribute("href"))
       .toBe("/recipes/pasta/edit#recipe-ingredients");
-  });
-
-  it("preserves the reading position inside a partially visible long instruction", async () => {
-    const user = userEvent.setup();
-    const instruction = "Stir gently until the mixture comes together. ".repeat(40).trim();
-    render(<RecipeCookMode {...recipe} instructions={[instruction]} />);
-    await user.click(screen.getByRole("button", { name: "Cook mode" }));
-    const panel = screen.getByRole("dialog");
-    const step = screen.getByRole("checkbox", { name: `Step 1: ${instruction}` });
-    const label = step.closest("label")!;
-    const scale = screen.getByRole("radio", { name: "2×" }) as HTMLInputElement;
-    Object.defineProperty(panel, "clientHeight", { value: 812 });
-    vi.spyOn(panel.querySelector("header")!, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 375, 160));
-    vi.spyOn(label, "getBoundingClientRect").mockImplementation(() => {
-      const expansion = screen.getByRole("status").textContent?.includes("Makes 8 servings") ? 100 : 0;
-      return new DOMRect(0, 200 + expansion - panel.scrollTop, 335, 1200);
-    });
-    panel.scrollTop = 400;
-    step.focus();
-
-    fireEvent.click(scale);
-
-    expect(panel.scrollTop).toBe(500);
-    expect(label.getBoundingClientRect().top).toBe(-200);
-    expect(document.activeElement).toBe(step);
   });
 
   it("explains unavailable scaling without blocking the cooking view", async () => {
@@ -166,18 +140,45 @@ describe("RecipeCookMode", () => {
     screen.getByRole("checkbox", { name: "Salt to taste" });
   });
 
-  it("supports keyboard selection and recipes without base servings", async () => {
+  it("lets public readers cook without showing quantity editing or unavailable scaling", async () => {
+    const user = userEvent.setup();
+    const salt = { id: "0", quantity: null, unit: null, displayText: "Salt to taste" };
+    const { rerender } = render(<RecipeCookMode {...recipe} reviewQuantitiesHref={undefined} ingredients={[salt]} />);
+    await user.click(screen.getByRole("button", { name: "Cook mode" }));
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/Add ingredient quantities/)).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Salt to taste" }));
+
+    rerender(<RecipeCookMode {...recipe} reviewQuantitiesHref={undefined} ingredients={[salt, ...recipe.ingredients]} />);
+    await user.click(screen.getByRole("radio", { name: "2×" }));
+    screen.getByRole("checkbox", { name: "4 cups flour" });
+    screen.getByRole("checkbox", { name: "Salt to taste", checked: true });
+    expect(screen.queryByRole("link", { name: "Review quantities" })).toBeNull();
+  });
+
+  it("lets public readers reset the scale if every adjusted quantity overflows", async () => {
+    const user = userEvent.setup();
+    render(<RecipeCookMode {...recipe} reviewQuantitiesHref={undefined} ingredients={[
+      { id: "0", quantity: Number.MAX_VALUE, unit: "G", displayText: "flour" },
+    ]} />);
+    await user.click(screen.getByRole("button", { name: "Cook mode" }));
+    await user.click(screen.getByRole("radio", { name: "2×" }));
+    expect(screen.getByRole("status").textContent).toBe("Check 1 ingredient amount.");
+    await user.click(screen.getByRole("radio", { name: "1×, original batch" }));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("supports keyboard selection of the batch scale", async () => {
     // jsdom omits CSS.escape, which user-event needs to find a named radio group.
     vi.stubGlobal("CSS", { escape: (value: string) => value.replace(/[^\w-]/g, "\\$&") });
     const user = userEvent.setup();
-    render(<RecipeCookMode {...recipe} servings={null} />);
+    render(<RecipeCookMode {...recipe} />);
     await user.click(screen.getByRole("button", { name: "Cook mode" }));
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "1×, original batch" }));
     await user.keyboard("{ArrowRight}");
     expect((screen.getByRole("radio", { name: "1.5×" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("status").textContent).toContain("1.5× original recipe");
-    expect(screen.getByRole("status").textContent).not.toContain("Makes");
+    screen.getByRole("checkbox", { name: "3 cups flour" });
   });
 
   it("opens an isolated cooking surface, tracks progress, and resets on exit", async () => {

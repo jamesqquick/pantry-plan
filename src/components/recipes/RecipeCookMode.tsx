@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChefHat, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -6,12 +6,11 @@ import { cn } from "@/lib/utils";
 import { toggleCheckedItem } from "./cook-mode-state";
 import { RecipeScaleControl } from "./RecipeScaleControl";
 import {
+  RECIPE_SCALE_VALUES,
   scaleRecipeIngredient,
-  scaleRecipeServings,
   type RecipeIngredientForScaling,
   type RecipeScale,
 } from "@/features/recipes/recipe-scaling";
-import { formatIngredientQuantity } from "@/lib/ingredients/format-ingredient-line";
 
 interface RecipeMetaItem {
   label: string;
@@ -19,56 +18,28 @@ interface RecipeMetaItem {
 }
 
 interface RecipeCookModeProps {
-  recipeId: string;
+  reviewQuantitiesHref?: string;
   title: string;
-  servings: number | null;
   meta: RecipeMetaItem[];
   ingredients: RecipeIngredientForScaling[];
   instructions: string[];
 }
 
 export function RecipeCookMode({
-  recipeId,
+  reviewQuantitiesHref,
   title,
-  servings,
   meta,
   ingredients,
   instructions,
 }: RecipeCookModeProps) {
   const [isActive, setIsActive] = useState(false);
   const [scale, setScale] = useState<RecipeScale>(1);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const scrollAnchor = useRef<{ element: HTMLLabelElement; top: number } | null>(null);
   const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(
     () => new Set(),
   );
   const [checkedInstructions, setCheckedInstructions] = useState<Set<number>>(
     () => new Set(),
   );
-
-  function changeScale(nextScale: RecipeScale) {
-    const panel = panelRef.current;
-    scrollAnchor.current = null;
-    if (panel && panel.scrollTop > 0) {
-      const headerBottom = panel.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
-      const visibleLabels = Array.from(panel.querySelectorAll<HTMLLabelElement>("main label"))
-        .filter((label) => {
-          const bounds = label.getBoundingClientRect();
-          return bounds.bottom > headerBottom && bounds.top < panel.clientHeight;
-        });
-      const anchor = visibleLabels.find((label) => label.contains(document.activeElement)) ?? visibleLabels[0];
-      if (anchor) scrollAnchor.current = { element: anchor, top: anchor.getBoundingClientRect().top };
-    }
-    setScale(nextScale);
-  }
-
-  useLayoutEffect(() => {
-    const anchor = scrollAnchor.current;
-    scrollAnchor.current = null;
-    if (anchor && panelRef.current) {
-      panelRef.current.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
-    }
-  }, [scale]);
 
   function exitCookMode() {
     setIsActive(false);
@@ -146,34 +117,36 @@ export function RecipeCookMode({
     };
   }, [isActive]);
 
-  const scaledIngredients = ingredients.map((ingredient) => scaleRecipeIngredient(ingredient, scale));
-  const scalableCount = scaledIngredients.filter((ingredient) => ingredient.status === "scalable").length;
-  const reviewCount = scaledIngredients.filter((ingredient) => ingredient.status === "needs-review").length;
-  const scaledServings = scaleRecipeServings(servings, scale);
+  const ingredientOptions = useMemo(() => {
+    if (!isActive) return [];
+    return ingredients.map((ingredient) => {
+      const amounts = RECIPE_SCALE_VALUES.map((size) => scaleRecipeIngredient(ingredient, size));
+      return {
+        amounts,
+        texts: [...new Set(amounts.map(({ text }) => text))],
+        mayNeedReview: amounts.some(({ status }) => status === "needs-review"),
+      };
+    });
+  }, [ingredients, isActive]);
+  const scaleIndex = RECIPE_SCALE_VALUES.indexOf(scale);
+  const originalIndex = RECIPE_SCALE_VALUES.indexOf(1);
+  const canScale = ingredientOptions.some(({ amounts }) => amounts[originalIndex]?.status === "scalable");
+  const reviewCount = scale === 1 ? 0 : ingredientOptions.filter(({ amounts }) => amounts[scaleIndex]?.status === "needs-review").length;
+  const showScaleControl = canScale || reviewQuantitiesHref != null;
+  const showReviewLink = reviewQuantitiesHref && (!canScale || ingredientOptions.some(({ mayNeedReview }) => mayNeedReview));
 
   const panel = (
     <DialogPrimitive.Content
-      ref={panelRef}
-      className="fixed inset-0 z-[60] overflow-y-auto bg-background text-foreground [overflow-anchor:none]"
+      className="fixed inset-0 z-[60] overflow-y-auto bg-background text-foreground wrap-anywhere"
     >
       <DialogPrimitive.Description className="sr-only">
         A focused cooking view with checkable ingredients and instructions.
       </DialogPrimitive.Description>
       <header className="sticky top-0 z-10 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-start justify-between gap-4 py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:items-center sm:pl-[max(2rem,env(safe-area-inset-left))] sm:pr-[max(2rem,env(safe-area-inset-right))]">
-          <div className="min-w-0">
-            <p className="font-ui text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-              Cook mode
-            </p>
-            <DialogPrimitive.Title asChild>
-              <h1 className="font-editorial mt-1 break-words text-2xl leading-tight sm:text-3xl">
-                {title}
-              </h1>
-            </DialogPrimitive.Title>
-            <p className="mt-1 font-ui text-body text-muted-foreground">
-              {scale === 1 ? "Original batch" : `${scale}× batch`}
-            </p>
-          </div>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 py-3 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:pl-[max(2rem,env(safe-area-inset-left))] sm:pr-[max(2rem,env(safe-area-inset-right))]">
+          <p className="font-ui text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+            Cook mode
+          </p>
           <DialogPrimitive.Close asChild>
             <Button
               variant="secondary"
@@ -188,31 +161,27 @@ export function RecipeCookMode({
       </header>
 
       <main className="mx-auto max-w-6xl space-y-8 py-6 pb-[calc(2rem+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:py-8 sm:pl-[max(2rem,env(safe-area-inset-left))] sm:pr-[max(2rem,env(safe-area-inset-right))]">
-        <div className="space-y-4 border-b border-divider pb-6 font-ui text-body">
-          <RecipeScaleControl value={scale} onChange={changeScale} disabled={scalableCount === 0} />
-          <p role="status" aria-live="polite" aria-atomic="true" className="text-muted-foreground">
-            {scaledServings != null
-              ? `Makes ${formatIngredientQuantity(scaledServings, null)} servings${scale !== 1 ? ` · Original recipe serves ${servings}` : ""}`
-              : scale === 1 ? "Original recipe" : `${scale}× original recipe`}
-          </p>
-          {scalableCount === 0 ? (
-            <p className="text-muted-foreground">Add ingredient quantities to use batch scaling.</p>
-          ) : scale !== 1 && (
-            <p className="text-muted-foreground">
-              {`${scalableCount} ingredient amount${scalableCount === 1 ? "" : "s"} adjusted.${reviewCount > 0 ? ` ${reviewCount} ${reviewCount === 1 ? "needs" : "need"} checking.` : ""}`}
+        <DialogPrimitive.Title asChild>
+          <h1 className="font-editorial text-2xl leading-tight sm:text-3xl">{title}</h1>
+        </DialogPrimitive.Title>
+        {(showScaleControl || meta.length > 0) && (
+          <div className="space-y-4 border-b border-divider pb-6 font-ui text-body">
+            {showScaleControl && (
+              <RecipeScaleControl value={scale} onChange={setScale} disabled={!canScale} />
+            )}
+            {!canScale && reviewQuantitiesHref && (
+              <p className="text-muted-foreground">Add ingredient quantities to use batch scaling.</p>
+            )}
+            <p role="status" className="sr-only">
+              {reviewCount > 0 && `Check ${reviewCount} ingredient amount${reviewCount === 1 ? "" : "s"}.`}
             </p>
-          )}
-          {(scalableCount === 0 || (scale !== 1 && reviewCount > 0)) && (
-            <a href={`/recipes/${recipeId}/edit#recipe-ingredients`} className="inline-flex min-h-11 items-center font-semibold text-primary-on-card underline underline-offset-4">
-              Review quantities
-            </a>
-          )}
-          {meta.length > 0 && (
-            <div className="space-y-2 pt-1">
-              <p className="text-meta text-muted-foreground">
-                {scale === 1 ? "Recipe timing" : "Original recipe timing"}
-              </p>
-              <div className="flex flex-wrap gap-x-6 gap-y-3">
+            {showReviewLink && (
+              <a href={reviewQuantitiesHref} className="inline-flex min-h-11 items-center font-semibold text-primary-on-card underline underline-offset-4">
+                Review quantities
+              </a>
+            )}
+            {meta.length > 0 && (
+              <div className="flex flex-wrap gap-x-6 gap-y-3 pt-1">
                 {meta.map((item) => (
                   <div key={item.label} className="flex items-baseline gap-1.5">
                     <span className="text-muted-foreground">{item.label}</span>
@@ -220,9 +189,9 @@ export function RecipeCookMode({
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-10 lg:grid-cols-5 lg:gap-12">
           <section className="lg:col-span-2" aria-labelledby="cook-ingredients-title">
@@ -233,7 +202,8 @@ export function RecipeCookMode({
               <p className="mt-4 text-muted-foreground">No ingredients listed.</p>
             ) : (
               <ul className="mt-4 divide-y divide-divider">
-                {scaledIngredients.map((ingredient) => {
+                {ingredientOptions.map(({ amounts, texts, mayNeedReview }) => {
+                  const ingredient = amounts[scaleIndex]!;
                   const checked = checkedIngredients.has(ingredient.id);
                   const needsReview = scale !== 1 && ingredient.status === "needs-review";
                   return (
@@ -253,13 +223,20 @@ export function RecipeCookMode({
                         />
                         <span
                           className={cn(
-                            "transition-opacity",
+                            "min-w-0 flex-1 transition-opacity",
                             checked && "text-muted-foreground line-through opacity-70",
                           )}
                         >
-                          {ingredient.text}
-                          {needsReview && (
-                            <span id={`cook-review-${ingredient.id}`} className="mt-1 block text-meta font-normal text-muted-foreground">
+                          {/* Stack every batch size so the longest wrapped amount sets the row height. */}
+                          <span className="grid grid-cols-1">
+                            {texts.map((text) => (
+                              <span key={text} className={cn("col-start-1 row-start-1", text !== ingredient.text && "invisible")} aria-hidden={text !== ingredient.text || undefined}>
+                                {text}
+                              </span>
+                            ))}
+                          </span>
+                          {canScale && mayNeedReview && (
+                            <span id={`cook-review-${ingredient.id}`} className={cn("mt-1 block text-meta font-normal text-muted-foreground", !needsReview && "invisible")} aria-hidden={!needsReview || undefined}>
                               <span className="font-semibold text-foreground">Check amount</span>
                               {" · Original amount shown for 1×"}
                             </span>
@@ -277,11 +254,6 @@ export function RecipeCookMode({
             <h2 id="cook-instructions-title" className="font-editorial text-3xl">
               Instructions
             </h2>
-            {scale !== 1 && (
-              <p className="mt-3 text-body leading-relaxed text-muted-foreground">
-                Steps and timing are for the original batch. Use the adjusted ingredient amounts above; cooking times may vary.
-              </p>
-            )}
             {instructions.length === 0 ? (
               <p className="mt-4 text-muted-foreground">No instructions listed.</p>
             ) : (
@@ -341,7 +313,7 @@ export function RecipeCookMode({
       }}
     >
       <DialogPrimitive.Trigger asChild>
-        <Button variant="primary" size="sm" className="gap-1.5">
+        <Button variant="primary" size="sm" className="min-h-11 gap-1.5">
           <ChefHat className="h-3.5 w-3.5" aria-hidden="true" />
           Cook mode
         </Button>

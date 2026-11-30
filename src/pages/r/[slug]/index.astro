@@ -1,9 +1,12 @@
 ---
 import { env } from "cloudflare:workers";
+import { RecipeCookMode } from "@/components/recipes/RecipeCookMode";
+import RecipeDetail from "@/components/recipes/RecipeDetail.astro";
 import { createDb } from "@/db";
-import { formatIngredientLine } from "@/lib/ingredients/format-ingredient-line";
+import BaseLayout from "@/layouts/BaseLayout.astro";
 import { canReadPublicRecipe, getPublicRecipe } from "@/lib/recipes/public-recipe";
 import { recipeReadNotFound } from "@/lib/recipes/recipe-photo-read";
+import { getRecipeTiming } from "@/lib/recipes/recipe-timing";
 
 export const prerender = false;
 
@@ -19,66 +22,61 @@ Astro.response.headers.set("Cache-Control", "no-store");
 Astro.response.headers.set("X-Robots-Tag", "noindex");
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
 
-const details = [
-  { label: "Servings", value: recipe.servings, suffix: "" },
-  { label: "Prep", value: recipe.prepTimeMinutes, suffix: " min" },
-  { label: "Cook", value: recipe.cookTimeMinutes, suffix: " min" },
-  { label: "Total", value: recipe.totalTimeMinutes, suffix: " min" },
-].filter(({ value }) => value !== null);
+const timing = getRecipeTiming(recipe);
+const hasCookContent = recipe.ingredients.length > 0 || recipe.instructions.length > 0;
+const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit }, index) => ({
+  id: String(index),
+  displayText,
+  quantity,
+  unit,
+}));
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{recipe.title} | Quick Pantry</title>
-  </head>
-  <body>
-    <main>
-      <article>
-        <header>
-          <a href="/">Quick Pantry</a>
-          <h1>{recipe.title}</h1>
-          {recipe.photoPath
-            ? <img src={recipe.photoPath} alt="" />
-            : <div class="photo-fallback" aria-hidden="true">Quick Pantry</div>}
-          {details.length > 0 && (
-            <dl>
-              {details.map(({ label, value, suffix }) => <div><dt>{label}</dt><dd>{value}{suffix}</dd></div>)}
-            </dl>
-          )}
-          {recipe.sourceUrl && <p>Recipe source: <a href={recipe.sourceUrl} rel="noreferrer">{new URL(recipe.sourceUrl).hostname}</a></p>}
-        </header>
-        {recipe.ingredients.length > 0 && (
-          <section>
-            <h2>Ingredients</h2>
-            <ul>{recipe.ingredients.map((line) => <li>{formatIngredientLine(line)}</li>)}</ul>
-          </section>
-        )}
-        {recipe.instructions.length > 0 && (
-          <section>
-            <h2>Instructions</h2>
-            <ol>{recipe.instructions.map((step) => <li>{step}</li>)}</ol>
-          </section>
-        )}
-      </article>
-    </main>
-  </body>
-</html>
+<BaseLayout title={`${recipe.title} | Quick Pantry`} description="Read the ingredients and instructions for this recipe.">
+  <div class="overflow-x-clip [--recipe-gutter:1.25rem] sm:[--recipe-gutter:2rem]">
+    <header class="bg-header pt-[env(safe-area-inset-top)]">
+      <div class="public-recipe-gutters mx-auto max-w-6xl">
+        <div class="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-header-border py-2 sm:min-h-20">
+          <a href="/" aria-label="Quick Pantry home" class="inline-flex min-h-11 shrink-0 items-center font-editorial text-2xl leading-none tracking-[-0.04em] text-header-logo sm:text-[1.75rem]">
+            Quick Pantry
+          </a>
+          <nav aria-label="Account navigation" class="flex items-center gap-3 sm:gap-5">
+            <a href="/login" class="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold hover:underline underline-offset-4">Sign in</a>
+            <a href="/register" class="btn-secondary min-h-11! whitespace-nowrap">Sign up</a>
+          </nav>
+        </div>
+      </div>
+    </header>
 
-<style>
-  body { background: #faf7f0; color: #292d25; font: 1.125rem/1.6 system-ui, sans-serif; }
-  main { max-width: 42rem; margin: 3rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
-  h1, h2 { font-family: Georgia, serif; line-height: 1.2; }
-  h1 { font-size: clamp(2rem, 6vw, 3.5rem); }
-  a { color: #384e36; }
-  img, .photo-fallback { display: block; width: 100%; border-radius: 1rem; }
-  img { height: auto; }
-  .photo-fallback { padding: 2rem 0; background: #e5eada; color: #384e36; text-align: center; font-family: Georgia, serif; }
-  dl { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
-  dt { font-weight: bold; }
-  dd { margin: 0; }
-  section { margin-top: 2rem; }
-  li + li { margin-top: 0.5rem; }
+    <main id="main-content" tabindex="-1" class="public-recipe-gutters mx-auto w-full max-w-6xl pt-8 pb-12 sm:pt-10 sm:pb-16">
+      <RecipeDetail
+        title={recipe.title}
+        photo={recipe.photoPath ? { src: recipe.photoPath, alt: `Recipe photo for ${recipe.title}` } : undefined}
+        servings={recipe.servings}
+        timing={timing}
+        source={recipe.sourceUrl ? { href: recipe.sourceUrl, label: `Source: ${new URL(recipe.sourceUrl).hostname}` } : undefined}
+        ingredients={recipe.ingredients}
+        instructions={recipe.instructions}
+      >
+        <Fragment slot="actions">
+          {hasCookContent && (
+            <RecipeCookMode
+              client:only="react"
+              title={recipe.title}
+              meta={timing}
+              ingredients={cookIngredients}
+              instructions={recipe.instructions}
+            />
+          )}
+        </Fragment>
+      </RecipeDetail>
+    </main>
+  </div>
+</BaseLayout>
+
+<style is:global>
+  .public-recipe-gutters {
+    padding-left: max(var(--recipe-gutter), env(safe-area-inset-left));
+    padding-right: max(var(--recipe-gutter), env(safe-area-inset-right));
+  }
 </style>
