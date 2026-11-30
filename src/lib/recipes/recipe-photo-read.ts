@@ -6,7 +6,7 @@ export function recipeReadNotFound({ head = false, page = false } = {}) {
   return new Response(head ? null : "Not found", { status: 404, headers });
 }
 
-function recipePhotoHeaders(object: R2Object) {
+export function recipePhotoHeaders(object: R2Object) {
   const metadata = new Headers();
   object.writeHttpMetadata(metadata);
   const type = metadata.get("Content-Type");

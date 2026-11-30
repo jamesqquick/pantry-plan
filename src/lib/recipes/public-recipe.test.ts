@@ -87,11 +87,12 @@ afterEach(() => {
   test.sqlite.close();
 });
 
-function page(shareSlug = slug, init?: RequestInit) {
+function page(shareSlug = slug, init?: RequestInit, locals?: App.Locals) {
   return astro.renderToResponse(PublicRecipePage, {
     request: new Request(`${origin}/r/${encodeURIComponent(shareSlug)}`, init),
     params: { slug: shareSlug },
     partial: false,
+    locals,
   });
 }
 
@@ -196,6 +197,29 @@ describe("public recipe page", () => {
     expect((await photo(publicSlug!)).status).toBe(200);
   });
 
+  it("shows signup prompts only to signed-out visitors and keeps Save to My Recipes in both views", async () => {
+    const anonymous = await (await page()).text();
+    const { locals } = createContext({ request: new Request(`${origin}/r/${slug}`), defaultLocale: "en" });
+    Object.assign(locals, {
+      user: null,
+      session: {
+        id: "test-session", userId: "other-owner", token: "test-token",
+        createdAt: new Date(), updatedAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const signedIn = await page(slug, undefined, locals);
+    expect(signedIn.headers.get("cache-control")).toBe("no-store");
+    const authenticated = await signedIn.text();
+    for (const text of ["Get started", "Sign in", "Give your favorite recipes a home."]) {
+      expect(anonymous).toContain(text);
+      expect(authenticated).not.toContain(text);
+    }
+    expect(authenticated).toContain("My recipes");
+    for (const html of [anonymous, authenticated]) {
+      expect(html).toContain('component-export="SavePublicRecipe"');
+    }
+  });
+
   it("projects only public fields and renders text, order, measurements, and checked media", async () => {
     const projected = await getPublicRecipe(test.db, runtime.env.RECIPE_PHOTOS, slug, [new URL(origin)]);
     expect(projected).toEqual({
@@ -292,7 +316,8 @@ describe("public recipe page", () => {
     expect(html).toContain("Other soup");
     expect(html).toContain("No ingredients listed.");
     expect(html).toContain("No instructions listed.");
-    expect(html).not.toMatch(/<dl|<img|<astro-island|Add some/);
+    expect(html).toContain('component-export="SavePublicRecipe"');
+    expect(html).not.toMatch(/<dl|<img|component-export="RecipeCookMode"|Add some/);
   });
 });
 

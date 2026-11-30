@@ -54,7 +54,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) return next();
   const isRead = context.request.method === "GET" || context.request.method === "HEAD";
   const isSharedRecipePage = isRead && context.routePattern === "/r/[slug]";
-  const isSharedRecipeRead = isSharedRecipePage || (isRead && context.routePattern === "/r/[slug]/photo");
+  const isSharedRecipePhoto = isRead && context.routePattern === "/r/[slug]/photo";
+  const isSharedRecipeRead = isSharedRecipePage || isSharedRecipePhoto;
   const isOwnerPhotoRead = isRead && context.routePattern === "/recipe-photos/[id]";
 
   const isAction = pathname.startsWith("/_actions/");
@@ -71,7 +72,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   return withDatabaseBudget(budget, async () => {
     try {
       const waitUntil = context.locals.cfContext?.waitUntil.bind(context.locals.cfContext);
-      const result = !isSharedRecipeRead && getSessionCookie(context.request)
+      const result = !isSharedRecipePhoto && getSessionCookie(context.request)
         ? await budget.run("auth.session", () => createAuth(env, waitUntil).api.getSession({
             headers: context.request.headers,
           }))

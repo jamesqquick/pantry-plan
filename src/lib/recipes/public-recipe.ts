@@ -12,13 +12,13 @@ export async function canReadPublicRecipe(slug: string | undefined, flags: Flags
     : null;
 }
 
-function publicRecipeWhere(slug: string) {
+export function publicRecipeWhere(slug: string) {
   return and(eq(recipe.publicSlug, slug), eq(recipe.isPublic, true));
 }
 
-const hasManagedPhoto = eq(recipe.imageStorageKey, sql`${recipePhotoKey("")} || ${recipe.id}`);
+export const hasManagedPhoto = eq(recipe.imageStorageKey, sql`${recipePhotoKey("")} || ${recipe.id}`);
 
-function publicSourceUrl(value: string | null, appUrls: readonly URL[]): string | null {
+export function publicSourceUrl(value: string | null, appUrls: readonly URL[]): string | null {
   if (!value || !isSafeHttpUrl(value)) return null;
   const url = new URL(value);
   const host = url.hostname.replace(/\.$/, "");
