@@ -30,6 +30,7 @@ const THEME_COLOR = "#ffe28d";
     <Font cssVariable="--font-body" preload />
     <Font cssVariable="--font-display" preload />
     <title>{title}</title>
+    <slot name="head" />
     <script is:inline>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {

@@ -178,6 +178,9 @@ export function RecipeSharing({ recipeId, canPublish, isPublic, publicUrl, saved
           {nativeShare && savedIsPublic && (
             <Button variant="secondary" size="sm" className="min-h-11" disabled={pending} onClick={() => void shareLink(link)}>Share</Button>
           )}
+          <p className="text-sm text-muted-foreground">
+            Messaging apps and social sites may keep a preview of this recipe after you make it private.
+          </p>
           {copyHint && <p role="status" className="text-sm">{copyHint}</p>}
         </div>
       ) : (
