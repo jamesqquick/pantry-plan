@@ -1,5 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
+import PublicRecipeAccountLinks from "@/components/recipes/PublicRecipeAccountLinks.astro";
+import PublicRecipePromotion from "@/components/recipes/PublicRecipePromotion.astro";
 import { RecipeCookMode } from "@/components/recipes/RecipeCookMode";
 import RecipeDetail from "@/components/recipes/RecipeDetail.astro";
 import { createDb } from "@/db";
@@ -15,12 +17,17 @@ const slug = ["GET", "HEAD"].includes(Astro.request.method)
   : null;
 // Keep a body on the 404 so Astro does not substitute the app's error page.
 if (!slug) return recipeReadNotFound({ page: true });
-const recipe = await getPublicRecipe(createDb(env.DB), env.RECIPE_PHOTOS, slug, [Astro.url, new URL(env.AUTH_URL)]);
+const authUrl = new URL(env.AUTH_URL);
+const recipe = await getPublicRecipe(createDb(env.DB), env.RECIPE_PHOTOS, slug, [Astro.url, authUrl]);
 if (!recipe) return recipeReadNotFound({ page: true });
 
 Astro.response.headers.set("Cache-Control", "no-store");
 Astro.response.headers.set("X-Robots-Tag", "noindex");
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
+
+const description = "Read the ingredients and instructions for this recipe.";
+const canonicalUrl = new URL(`/r/${slug}`, authUrl.origin).href;
+const previewImageUrl = new URL(recipe.photoPath ?? "/icons/recipe-share.png", authUrl.origin).href;
 
 const timing = getRecipeTiming(recipe);
 const hasCookContent = recipe.ingredients.length > 0 || recipe.instructions.length > 0;
@@ -32,7 +39,20 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
 }));
 ---
 
-<BaseLayout title={`${recipe.title} | Quick Pantry`} description="Read the ingredients and instructions for this recipe.">
+<BaseLayout title={`${recipe.title} | Quick Pantry`} description={description}>
+  <Fragment slot="head">
+    <link rel="canonical" href={canonicalUrl} />
+    <meta property="og:title" content={recipe.title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={previewImageUrl} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:site_name" content="Quick Pantry" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={recipe.title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={previewImageUrl} />
+  </Fragment>
   <div class="overflow-x-clip [--recipe-gutter:1.25rem] sm:[--recipe-gutter:2rem]">
     <header class="bg-header pt-[env(safe-area-inset-top)]">
       <div class="public-recipe-gutters mx-auto max-w-6xl">
@@ -40,9 +60,8 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
           <a href="/" aria-label="Quick Pantry home" class="inline-flex min-h-11 shrink-0 items-center font-editorial text-2xl leading-none tracking-[-0.04em] text-header-logo sm:text-[1.75rem]">
             Quick Pantry
           </a>
-          <nav aria-label="Account navigation" class="flex items-center gap-3 sm:gap-5">
-            <a href="/login" class="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold hover:underline underline-offset-4">Sign in</a>
-            <a href="/register" class="btn-secondary min-h-11! whitespace-nowrap">Sign up</a>
+          <nav aria-label="Account navigation" class="flex items-center gap-3 sm:gap-5 print:hidden">
+            <PublicRecipeAccountLinks placement="header" />
           </nav>
         </div>
       </div>
@@ -73,6 +92,7 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
           )}
         </Fragment>
       </RecipeDetail>
+      <PublicRecipePromotion />
     </main>
   </div>
 </BaseLayout>

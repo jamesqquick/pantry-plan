@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { ActionAPIContext } from "astro:actions";
 import { createContext } from "astro/middleware";
@@ -122,6 +123,52 @@ async function expectNotFound(response: Response, { page = false, head = false }
 }
 
 describe("public recipe page", () => {
+  it("server-renders one set of preview tags with escaped text and URLs from AUTH_URL", async () => {
+    runtime.env.AUTH_URL = "https://preview.quickpantry.app:8443/configured/path";
+    const snippet = '<meta name="injected" content="private"> & Soup';
+    test.sqlite.prepare("UPDATE Recipe SET title = ? WHERE publicSlug = ?").run(snippet, slug);
+    const headers = { "user-agent": "facebookexternalhit/1.1" };
+    const response = await page(slug, { headers });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    const { JSDOM }: { JSDOM: new (html: string) => { window: { document: Document } } } =
+      createRequire(import.meta.url)("jsdom");
+    const { head } = new JSDOM(await response.text()).window.document;
+    const canonical = `https://preview.quickpantry.app:8443/r/${slug}`;
+    const imageUrl = `${canonical}/photo`;
+    const description = "Read the ingredients and instructions for this recipe.";
+    expect(Array.from(head.querySelectorAll("title"), (el) => el.textContent)).toEqual([`${snippet} | Quick Pantry`]);
+    expect(Array.from(head.querySelectorAll('link[rel="canonical"]'), (el) => el.getAttribute("href"))).toEqual([canonical]);
+    for (const [attribute, tags] of [
+      ["property", {
+        "og:title": snippet,
+        "og:description": description,
+        "og:image": imageUrl,
+        "og:url": canonical,
+        "og:site_name": "Quick Pantry",
+        "og:type": "website",
+      }],
+      ["name", {
+        description,
+        "twitter:card": "summary_large_image",
+        "twitter:title": snippet,
+        "twitter:description": description,
+        "twitter:image": imageUrl,
+      }],
+    ] as const) {
+      for (const [name, value] of Object.entries(tags)) {
+        const matches = head.querySelectorAll(`meta[${attribute}="${name}"]`);
+        expect(Array.from(matches, (el) => el.getAttribute("content"))).toEqual([value]);
+      }
+    }
+    expect(head.querySelector('meta[name="injected"]')).toBeNull();
+    expect(head.innerHTML).not.toMatch(/Secret notes|private-recipe-id|old-bucket|configured\/path/);
+    const previewImage = await photo(slug, { headers });
+    expect(previewImage.status).toBe(200);
+    expect(previewImage.headers.get("content-type")).toBe("image/png");
+    expect(await previewImage.text()).toBe("photo data");
+  });
+
   it("serves the action's exact link and photo only while published, including after republishing", async () => {
     const id = "private-recipe-id";
     test.sqlite.prepare("UPDATE Recipe SET isPublic = 0, publicSlug = NULL, publishedAt = NULL WHERE id = ?").run(id);
@@ -191,7 +238,8 @@ describe("public recipe page", () => {
       ]],
       instructions: [1, [[0, "Simmer for 20 minutes."], [0, "Serve <svg onload=alert(1)> warm."]]],
     });
-    expect(html.replaceAll(/ alt="[^"]*"/g, "")).not.toMatch(/<script>alert\(1\)|<svg onload|<img src=x/);
+    const body = html.slice(html.indexOf("<body"));
+    expect(body.replaceAll(/ alt="[^"]*"/g, "")).not.toMatch(/<script>alert\(1\)|<svg onload|<img src=x/);
     expect(html).not.toMatch(/reviewQuantitiesHref|Secret|private-|owner@example\.test|old-bucket\.example\.com/);
     expect(test.sqlite.prepare("SELECT lastViewedAt FROM Recipe WHERE id = 'private-recipe-id'").get()).toEqual({ lastViewedAt: 123 });
     expect(bucket.get).not.toHaveBeenCalled();
@@ -226,6 +274,8 @@ describe("public recipe page", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("remote.example.com");
     expect(html).not.toContain(`/r/${slug}/photo`);
+    expect(html).toContain(`<meta property="og:image" content="${origin}/icons/recipe-share.png">`);
+    expect(html).toContain(`<meta name="twitter:image" content="${origin}/icons/recipe-share.png">`);
     await expectNotFound(await photo());
     expect(network).not.toHaveBeenCalled();
     if (variant === "external" || variant === "mismatched key") {
