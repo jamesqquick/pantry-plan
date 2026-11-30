@@ -43,9 +43,3 @@ export function scaleRecipeIngredient(
     status: "scalable",
   };
 }
-
-export function scaleRecipeServings(servings: number | null, scale: RecipeScale): number | null {
-  if (servings == null || !Number.isFinite(servings) || servings <= 0) return null;
-  const scaled = servings * scale;
-  return Number.isFinite(scaled) ? scaled : null;
-}

@@ -9,6 +9,14 @@ import { getPublicRecipe } from "./public-recipe";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
 vi.mock("cloudflare:workers", () => ({ env: runtime.env }));
+vi.mock("astro:transitions", async () => {
+  const { createComponent, render } = await import("astro/compiler-runtime");
+  return { ClientRouter: createComponent(() => render``) };
+});
+vi.mock("astro:assets", async () => {
+  const { createComponent, render } = await import("astro/compiler-runtime");
+  return { Font: createComponent(() => render``) };
+});
 
 const origin = "https://quickpantry.app";
 const slug = "a".repeat(24);
@@ -35,6 +43,12 @@ function image(contentType = "image/png") {
 beforeEach(async () => {
   test = createTestDb();
   astro = await AstroContainer.create();
+  // Cook Mode is client-only. Let Astro serialize real props without loading React on the server.
+  astro.addServerRenderer({
+    name: "@astrojs/react",
+    renderer: { check: async () => false, renderToStaticMarkup: async () => ({ html: "" }) },
+  });
+  astro.addClientRenderer({ name: "@astrojs/react", entrypoint: "@astrojs/react/client.js" });
   flags.mockReset().mockResolvedValue(true);
   bucket.head.mockReset().mockImplementation(async (objectKey) => objectKey === key ? image() : null);
   bucket.get.mockReset().mockImplementation(async (objectKey) => objectKey === key ? image() : null);
@@ -116,13 +130,35 @@ describe("public recipe page", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     const html = await response.text();
+    expect(html).not.toContain("Shared recipe");
+    expect(html).not.toMatch(/<footer\b|Shared with Quick Pantry/i);
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; Soup");
     expect(html).toMatch(/1\/2 cup broth[\s\S]+2 &lt;img src=x onerror=alert\(1\)&gt; onions/);
     expect(html).toMatch(/Simmer for 20 minutes\.[\s\S]+Serve &lt;svg onload=alert\(1\)&gt; warm\./);
     expect(html).toContain(`src="/r/${slug}/photo"`);
+    expect(html).toMatch(/alt="Recipe photo for [^"]+ Soup" width="320" height="240"/);
     expect(html).toContain('href="https://cook.example.com"');
     expect(html).not.toContain("cook.example.com/soup");
-    expect(html).not.toMatch(/<script|astro-island|<svg onload|<img src=x|\bprops=|Secret|private-|owner@example\.test|old-bucket\.example\.com/);
+    expect(html).toContain('<div class="flex min-h-11 min-w-28 sm:justify-end">');
+    expect(html).not.toMatch(/<button\b/);
+    const islandProps = html.match(/<astro-island[^>]+component-export="RecipeCookMode"[^>]+props="([^"]+)"/)?.[1];
+    expect(islandProps).toBeDefined();
+    const entities = { "&quot;": '"', "&lt;": "<", "&gt;": ">", "&amp;": "&", "&#39;": "'" };
+    expect(JSON.parse(islandProps!.replace(/&(?:quot|lt|gt|amp|#39);/g, (entity) => entities[entity as keyof typeof entities]))).toEqual({
+      title: [0, projected?.title],
+      meta: [1, [
+        [0, { label: [0, "Prep"], value: [0, "10 min"] }],
+        [0, { label: [0, "Cook"], value: [0, "20 min"] }],
+        [0, { label: [0, "Total"], value: [0, "30 min"] }],
+      ]],
+      ingredients: [1, [
+        [0, { id: [0, "0"], displayText: [0, "broth"], quantity: [0, 0.5], unit: [0, "CUP"] }],
+        [0, { id: [0, "1"], displayText: [0, "<img src=x onerror=alert(1)> onions"], quantity: [0, 2], unit: [0, "COUNT"] }],
+      ]],
+      instructions: [1, [[0, "Simmer for 20 minutes."], [0, "Serve <svg onload=alert(1)> warm."]]],
+    });
+    expect(html.replaceAll(/ alt="[^"]*"/g, "")).not.toMatch(/<script>alert\(1\)|<svg onload|<img src=x/);
+    expect(html).not.toMatch(/reviewQuantitiesHref|Secret|private-|owner@example\.test|old-bucket\.example\.com/);
     expect(test.sqlite.prepare("SELECT lastViewedAt FROM Recipe WHERE id = 'private-recipe-id'").get()).toEqual({ lastViewedAt: 123 });
     expect(bucket.get).not.toHaveBeenCalled();
   });
@@ -136,11 +172,11 @@ describe("public recipe page", () => {
   ])("omits unsafe or possibly private source URL %s", async (source) => {
     test.sqlite.prepare("UPDATE Recipe SET sourceUrl = ? WHERE id = 'private-recipe-id'").run(source);
     const html = await (await page()).text();
-    expect(html).not.toContain("Recipe source:");
+    expect(html).not.toContain("Source:");
     expect(html).not.toContain(source);
   });
 
-  it.each(["external", "mismatched key", "missing object", "invalid MIME type"])("uses the branded fallback: %s", async (variant) => {
+  it.each(["external", "mismatched key", "missing object", "invalid MIME type"])("keeps the recipe readable without a photo: %s", async (variant) => {
     if (variant === "external" || variant === "mismatched key") {
       test.sqlite.prepare("UPDATE Recipe SET imageUrl = 'https://remote.example.com/private.png', imageStorageKey = ? WHERE id = 'private-recipe-id'")
         .run(variant === "external" ? null : "recipe-photos/other-recipe");
@@ -152,7 +188,8 @@ describe("public recipe page", () => {
     const response = await page();
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain('class="photo-fallback');
+    expect(html).toContain("Ingredients");
+    expect(html).not.toContain("<img");
     expect(html).not.toContain("remote.example.com");
     expect(html).not.toContain(`/r/${slug}/photo`);
     await expectNotFound(await photo());
@@ -161,6 +198,17 @@ describe("public recipe page", () => {
       expect(bucket.head).not.toHaveBeenCalled();
       expect(bucket.get).not.toHaveBeenCalled();
     }
+  });
+
+  it("renders an empty recipe without owner prompts or an empty Cook Mode", async () => {
+    test.sqlite.prepare("UPDATE Recipe SET isPublic = 1 WHERE publicSlug = ?").run(privateSlug);
+    const response = await page(privateSlug);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Other soup");
+    expect(html).toContain("No ingredients listed.");
+    expect(html).toContain("No instructions listed.");
+    expect(html).not.toMatch(/<dl|<img|<astro-island|Add some/);
   });
 });
 

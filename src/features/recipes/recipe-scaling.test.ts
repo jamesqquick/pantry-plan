@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  RECIPE_SCALE_VALUES,
   scaleRecipeIngredient,
-  scaleRecipeServings,
   type RecipeIngredientForScaling,
 } from "./recipe-scaling";
 
@@ -29,12 +27,9 @@ describe("recipe scaling", () => {
     });
   });
 
-  it("supports every preset and always calculates from the original", () => {
-    for (const scale of [...RECIPE_SCALE_VALUES, 2, 0.5, 1] as const) {
-      expect(scaleRecipeServings(4, scale)).toBe(4 * scale);
-      scaleRecipeIngredient(flour, scale);
-    }
-    expect(flour.quantity).toBe(1.5);
+  it("calculates from the original after changing scale", () => {
+    expect(scaleRecipeIngredient(flour, 2).text).toBe("3 cups flour");
+    expect(scaleRecipeIngredient(flour, 0.5).text).toBe("3/4 cup flour");
     expect(scaleRecipeIngredient(flour, 1).text).toBe("1 1/2 cups flour");
   });
 
@@ -151,14 +146,6 @@ describe("recipe scaling", () => {
   it("does not scale a structured quantity without a unit", () => {
     expect(scaleRecipeIngredient({ ...flour, quantity: 1, unit: null, displayText: "fl oz vanilla" }, 2))
       .toEqual({ id: "flour", text: "1 fl oz vanilla", status: "needs-review" });
-  });
-
-  it.each([null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])("ignores invalid base servings %s", (servings) => {
-    expect(scaleRecipeServings(servings, 2)).toBeNull();
-  });
-
-  it("keeps fractional servings", () => {
-    expect(scaleRecipeServings(3, 0.5)).toBe(1.5);
   });
 
   it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE])("leaves invalid or overflowing amounts %s for review", (quantity) => {
