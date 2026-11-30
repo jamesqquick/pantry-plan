@@ -11,12 +11,12 @@ import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
 import { formatQuantityForInput } from "@/lib/quantity/quantity";
 import RecipeForm, { type RecipeFormInitial, type RecipeFormMode } from "./RecipeForm";
 
-const { create, update, uploadPhoto, searchForPicker } = vi.hoisted(() => ({
-  create: vi.fn(), update: vi.fn(), uploadPhoto: vi.fn(), searchForPicker: vi.fn(),
+const { create, update, uploadPhoto, prepareSharingLink, publish, unpublish, searchForPicker } = vi.hoisted(() => ({
+  create: vi.fn(), update: vi.fn(), uploadPhoto: vi.fn(), prepareSharingLink: vi.fn(), publish: vi.fn(), unpublish: vi.fn(), searchForPicker: vi.fn(),
 }));
 vi.mock("astro:actions", () => ({
   actions: {
-    recipes: { create, update, uploadPhoto }, ingredients: { searchForPicker },
+    recipes: { create, update, uploadPhoto, prepareSharingLink, publish, unpublish }, ingredients: { searchForPicker },
   },
 }));
 
@@ -87,6 +87,7 @@ const initial: RecipeFormInitial = {
 let sqlite: DatabaseSync | undefined;
 
 beforeEach(() => {
+  sessionStorage.clear();
   create.mockResolvedValue({ data: undefined, error: { message: "Could not save recipe" } });
   update.mockResolvedValue({ data: undefined, error: { message: "Could not save recipe" } });
   uploadPhoto.mockResolvedValue({ data: { imageUrl: "https://photos.example.test/photo" }, error: undefined });
@@ -97,6 +98,41 @@ beforeEach(() => {
     ],
     error: undefined,
   });
+});
+
+it("publishes the draft only when Save changes succeeds", async () => {
+  const user = userEvent.setup();
+  const publicUrl = "https://quickpantry.app/r/server-link";
+  prepareSharingLink.mockResolvedValue({ data: { publicUrl } });
+  publish.mockResolvedValue({ data: { isPublic: true, publicUrl } });
+  render(<RecipeForm mode="edit" initial={{ ...validInitial, id: "recipe-123" }} allTags={[]}
+    sharing={{ canPublish: true, initialState: { isPublic: false, publicUrl: null } }} />);
+  await user.click(screen.getByRole("switch", { name: "Public recipe" }));
+  expect(publish).not.toHaveBeenCalled();
+  expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Public link" })).value).toBe(publicUrl);
+  const save = screen.getByRole("button", { name: "Save changes" });
+  await user.click(save);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(publish).not.toHaveBeenCalled();
+  update.mockResolvedValueOnce({ data: { id: "recipe-123" } });
+  await user.click(save);
+  await waitFor(() => expect(publish).toHaveBeenCalledExactlyOnceWith({ id: "recipe-123" }));
+  expect(sessionStorage.getItem("recipe-visibility-saved:recipe-123")).toBe("public");
+});
+
+it("revokes access on Save changes before writing private edits, even when rollout is paused", async () => {
+  const user = userEvent.setup();
+  update.mockResolvedValueOnce({ data: { id: "recipe-123" } });
+  unpublish.mockResolvedValue({ data: { isPublic: false, publicUrl: null } });
+  render(<RecipeForm mode="edit" initial={{ ...validInitial, id: "recipe-123" }} allTags={[]}
+    sharing={{ canPublish: false, initialState: { isPublic: true, publicUrl: "https://quickpantry.app/r/server-link" } }} />);
+  await user.click(screen.getByRole("switch", { name: "Public recipe" }));
+  expect(unpublish).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(unpublish).toHaveBeenCalledExactlyOnceWith({ id: "recipe-123" });
+  expect(unpublish.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
+  expect(sessionStorage.getItem("recipe-visibility-saved:recipe-123")).toBe("private");
 });
 
 it("preserves a legacy image URL on edit without showing an image URL field", async () => {
