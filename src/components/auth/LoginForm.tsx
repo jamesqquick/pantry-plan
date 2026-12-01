@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { getGoogleAuthErrorMessage } from "@/lib/auth-errors";
 import { getOAuthRedirect } from "@/lib/oauth-query";
+import { publicRecipeSaveReturnPath } from "@/lib/recipes/public-recipe-save-intent";
 
 interface Props {
   /** Optional post-login redirect target. */
@@ -14,6 +15,8 @@ interface Props {
 }
 
 export function LoginForm({ next, oauthQuery }: Props) {
+  const recipeReturn = publicRecipeSaveReturnPath(next);
+  const registerQuery = oauthQuery ?? (recipeReturn ? new URLSearchParams({ next: recipeReturn }).toString() : "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +132,7 @@ export function LoginForm({ next, oauthQuery }: Props) {
 
       <p className="text-center text-body text-muted-foreground">
         Don&apos;t have an account?{" "}
-        <a href={oauthQuery ? `/register?${oauthQuery}` : "/register"} className="font-medium text-primary-on-card hover:underline">
+        <a href={registerQuery ? `/register?${registerQuery}` : "/register"} className="font-medium text-primary-on-card hover:underline">
           Create one
         </a>
       </p>

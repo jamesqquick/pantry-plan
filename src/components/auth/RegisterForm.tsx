@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/Input";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { getOAuthRedirect } from "@/lib/oauth-query";
 
-export function RegisterForm({ oauthQuery }: { oauthQuery?: string }) {
+export function RegisterForm({ oauthQuery, next }: { oauthQuery?: string; next?: string }) {
+  const loginQuery = oauthQuery ?? (next ? new URLSearchParams({ next }).toString() : "");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,7 +44,7 @@ export function RegisterForm({ oauthQuery }: { oauthQuery?: string }) {
       }
       window.location.href = redirect;
     } else {
-      window.location.href = "/recipes";
+      window.location.href = next ?? "/recipes";
     }
   };
 
@@ -116,11 +117,11 @@ export function RegisterForm({ oauthQuery }: { oauthQuery?: string }) {
         <div className="grow border-t border-border" />
       </div>
 
-      <GoogleSignInButton label="Sign up with Google" oauthQuery={oauthQuery} />
+      <GoogleSignInButton label="Sign up with Google" oauthQuery={oauthQuery} next={next} />
 
       <p className="text-center text-body text-muted-foreground">
         Already have an account?{" "}
-        <a href={oauthQuery ? `/login?${oauthQuery}` : "/login"} className="font-medium text-primary-on-card hover:underline">
+        <a href={loginQuery ? `/login?${loginQuery}` : "/login"} className="font-medium text-primary-on-card hover:underline">
           Sign in
         </a>
       </p>
