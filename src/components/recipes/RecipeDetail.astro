@@ -1,6 +1,7 @@
 ---
 import PageHeader from "@/components/ui/PageHeader.astro";
 import { formatIngredientLine, type IngredientLineFields } from "@/lib/ingredients/format-ingredient-line";
+import { groupIngredients } from "@/features/recipes/group-ingredients";
 
 interface Props {
   title: string;
@@ -8,7 +9,7 @@ interface Props {
   servings: number | null;
   timing: { label: string; value: string }[];
   source?: { href: string; label: string };
-  ingredients: IngredientLineFields[];
+  ingredients: (IngredientLineFields & { sectionName?: string | null })[];
   instructions: string[];
 }
 
@@ -75,11 +76,16 @@ const details = servings == null ? timing : [...timing, { label: "Servings", val
         <slot name="ingredients-meta" />
       </div>
       {ingredients.length > 0 ? (
-        <ul role="list" class="mt-4 space-y-1 text-body">
-          {ingredients.map((line) => (
-            <li class="border-b border-divider py-3 leading-relaxed">{formatIngredientLine(line)}</li>
-          ))}
-        </ul>
+        groupIngredients(ingredients).map(({ name, rows }) => (
+          <div class="mt-4">
+            {name && <h3 class="break-words font-semibold">{name}</h3>}
+            <ul role="list" class="space-y-1 text-body">
+              {rows.map((line) => (
+                <li class="border-b border-divider py-3 leading-relaxed">{formatIngredientLine(line)}</li>
+              ))}
+            </ul>
+          </div>
+        ))
       ) : (
         <p class="mt-3 text-body text-muted-foreground"><slot name="empty-ingredients">No ingredients listed.</slot></p>
       )}

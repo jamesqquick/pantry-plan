@@ -9,7 +9,11 @@ import {
   recipeIdSchema,
   duplicateRecipeSchema,
 } from "@/features/recipes/recipes.schemas";
-import { setRecipeIngredientsSchema } from "@/features/recipes/recipe-ingredients.schemas";
+import {
+  ingredientSectionOrderMessage,
+  ingredientsInSortOrderHaveLeadingUnsectioned,
+  setRecipeIngredientsSchema,
+} from "@/features/recipes/recipe-ingredients.schemas";
 import {
   IngredientMeasurementValidationError,
   validateIngredientMeasurements,
@@ -74,6 +78,7 @@ type ResolvedRecipeIngredientInput = Omit<
 const recipeCreateInputSchema = recipeCreateSchema.extend({
   ingredientsStructured: z
     .array(recipeEditorIngredientSchema)
+    .refine(ingredientsInSortOrderHaveLeadingUnsectioned, ingredientSectionOrderMessage)
     .optional()
     .default([]),
 }).refine(recipeTagCountWithinLimit, { path: ["newTagNames"], message: "A recipe can have up to 50 tags." });
@@ -82,7 +87,8 @@ const recipeUpdateInputSchema = recipeUpdateSchema.extend({
   // Omitted tags must not inherit the create schema's empty-array default.
   tagIds: recipeCreateSchema.shape.tagIds.unwrap(),
   newTagNames: recipeCreateSchema.shape.newTagNames,
-  ingredientsStructured: z.array(recipeEditorIngredientSchema).optional(),
+  ingredientsStructured: z.array(recipeEditorIngredientSchema)
+    .refine(ingredientsInSortOrderHaveLeadingUnsectioned, ingredientSectionOrderMessage).optional(),
 }).refine(recipeTagCountWithinLimit, { path: ["newTagNames"], message: "A recipe can have up to 50 tags." });
 
 /**
@@ -273,7 +279,7 @@ export const recipes = {
       const recipeId = createId();
 
       // Chunk bulk inserts to stay under D1's bound-parameter cap.
-      // Param counts incl. cuid id: instruction=4, ingredient=8, tag=3.
+      // Param counts incl. cuid id: instruction=4, ingredient=9, tag=3.
       const instructionRows = input.instructions.map((text, sortOrder) => ({
         recipeId,
         sortOrder,
@@ -289,6 +295,7 @@ export const recipes = {
         unit: item.unit,
         displayText: item.displayText.trim() || "—",
         rawText: item.rawText ?? null,
+        sectionName: item.sectionName ?? null,
         sortOrder: item.sortOrder,
       }));
       const tagRows = validTagIds.map((tagId) => ({ recipeId, tagId }));
@@ -310,7 +317,7 @@ export const recipes = {
         ...chunkRows(instructionRows, 4).map((chunk) =>
           db.insert(recipeInstruction).values(chunk)
         ),
-        ...chunkRows(ingredientRows, 8).map((chunk) =>
+        ...chunkRows(ingredientRows, 9).map((chunk) =>
           db.insert(recipeIngredient).values(chunk)
         ),
         ...chunkRows(tagRows, 3).map((chunk) => db.insert(recipeTag).values(chunk)),
@@ -455,9 +462,10 @@ export const recipes = {
           unit: item.unit,
           displayText: item.displayText.trim() || "—",
           rawText: item.rawText ?? null,
+          sectionName: item.sectionName ?? null,
           sortOrder: item.sortOrder,
         }));
-        for (const chunk of chunkRows(ingredientRows, 8)) {
+        for (const chunk of chunkRows(ingredientRows, 9)) {
           statements.push(db.insert(recipeIngredient).values(chunk));
         }
       }
@@ -582,6 +590,7 @@ export const recipes = {
         unit: ri.unit,
         displayText: ri.displayText,
         rawText: ri.rawText,
+        sectionName: ri.sectionName,
         sortOrder: ri.sortOrder ?? idx,
       }));
       const validTagIds = await filterOwnedTagIds(db, user.id, rtags.map((r) => r.tagId));
@@ -611,7 +620,7 @@ export const recipes = {
             notes: source.notes,
           }),
           ...chunkRows(instructionRows, 4).map((chunk) => db.insert(recipeInstruction).values(chunk)),
-          ...chunkRows(ingredientRows, 8).map((chunk) => db.insert(recipeIngredient).values(chunk)),
+          ...chunkRows(ingredientRows, 9).map((chunk) => db.insert(recipeIngredient).values(chunk)),
           ...chunkRows(tagRows, 3).map((chunk) => db.insert(recipeTag).values(chunk)),
         ]);
       } catch (error) {

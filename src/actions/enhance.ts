@@ -80,6 +80,7 @@ export const enhance = {
       const existingIngredients = await db
         .select({
           rawText: recipeIngredient.rawText,
+          sectionName: recipeIngredient.sectionName,
           displayText: recipeIngredient.displayText,
           quantity: recipeIngredient.quantity,
           unit: recipeIngredient.unit,
@@ -213,6 +214,7 @@ export const enhance = {
           unit,
           displayText,
           rawText: rawLine.trim() || null,
+          sectionName: existingIngredients[i]?.sectionName,
           parseConfidence: structured.parseConfidence,
           sortOrder: i,
           originalQuantity: quantity,

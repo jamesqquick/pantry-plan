@@ -71,6 +71,7 @@ export const recipeIngredient = sqliteTable(
     unit: text("unit").notNull().$type<IngredientUnit>(),
     displayText: text("displayText").notNull(),
     rawText: text("rawText"),
+    sectionName: text("sectionName"),
     sortOrder: integer("sortOrder").notNull(),
     originalQuantity: real("originalQuantity"),
     originalUnit: text("originalUnit").$type<IngredientUnit>(),

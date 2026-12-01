@@ -156,17 +156,17 @@ describe("recipe measurement actions", () => {
       title: "Soup",
       instructions: ["Season."],
       ingredientsStructured: [
-        { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sortOrder: 0 },
-        { quantity: 0, unit: "PINCH", displayText: "pepper", sortOrder: 1 },
-        { quantity: 3, unit: "COUNT", displayText: "eggs", sortOrder: 2 },
+        { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: " Garnish ", sortOrder: 2 },
+        { quantity: 0, unit: "PINCH", displayText: "pepper", sortOrder: 0 },
+        { quantity: 3, unit: "COUNT", displayText: "eggs", sortOrder: 1 },
       ],
     });
 
     expect(result.error).toBeUndefined();
     expect(await test.db.select().from(recipeIngredient).orderBy(recipeIngredient.sortOrder)).toMatchObject([
-      { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  " },
-      { ingredientId: null, quantity: 0, unit: "PINCH", displayText: "pepper" },
+      { ingredientId: null, quantity: 0, unit: "PINCH", displayText: "pepper", sectionName: null },
       { ingredientId: null, quantity: 3, unit: "COUNT", displayText: "eggs" },
+      { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: "Garnish" },
     ]);
   });
 
@@ -174,7 +174,7 @@ describe("recipe measurement actions", () => {
     await seedRecipe({ quantity: 1, unit: "TSP" });
     const repaired = await recipes.update.bind(ctx)({
       id: "legacy",
-      ingredientsStructured: [{ quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sortOrder: 0 }],
+      ingredientsStructured: [{ quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: "Garnish", sortOrder: 0 }],
     });
     expect(repaired.error).toBeUndefined();
     expect((await recipes.update.bind(ctx)({ id: "legacy", notes: "Measured." })).error).toBeUndefined();
@@ -183,7 +183,7 @@ describe("recipe measurement actions", () => {
     const duplicate = await recipes.duplicate.bind(ctx)(form);
     expect(duplicate.error).toBeUndefined();
     expect(await test.db.select().from(recipeIngredient).where(eq(recipeIngredient.recipeId, duplicate.data!.id)))
-      .toMatchObject([{ quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  " }]);
+      .toMatchObject([{ quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: "Garnish" }]);
     expect(await test.db.select().from(recipeInstruction).where(eq(recipeInstruction.recipeId, duplicate.data!.id)))
       .toMatchObject([{ text: "Season." }]);
   });

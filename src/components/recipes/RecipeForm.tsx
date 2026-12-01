@@ -19,8 +19,9 @@ import {
 } from "@/components/ui/Select";
 import { RecipeTags } from "@/components/recipes/RecipeTags";
 import { IngredientMapper } from "@/components/recipes/IngredientMapper";
+import { groupIngredients } from "@/features/recipes/group-ingredients";
 import { requiredIngredientMeasurementsSchema } from "@/features/recipes/ingredient-measurements";
-import type { RecipeIngredientItemInput } from "@/features/recipes/recipe-ingredients.schemas";
+import { MAX_INGREDIENT_SECTION_NAME, type RecipeIngredientItemInput } from "@/features/recipes/recipe-ingredients.schemas";
 import { SortableRecipeList } from "./SortableRecipeList";
 import { useRecipeEditorRows } from "./useRecipeEditorRows";
 import { RecipePhotoFields } from "./RecipePhotoFields";
@@ -31,6 +32,7 @@ export type RecipeFormMode = "create" | "edit";
 
 export type RecipeIngredientDraft = {
   displayText: string;
+  sectionName?: string | null;
   quantityText: string;
   unit: IngredientUnit | "";
   rawText: string | null;
@@ -38,6 +40,22 @@ export type RecipeIngredientDraft = {
   ingredientName?: string | null;
   createIngredientName?: string | null;
 };
+
+type IngredientEditorItem =
+  | (RecipeIngredientDraft & { kind: "ingredient"; persisted: boolean })
+  | { kind: "section"; name: string };
+
+function initialIngredientItems(rows: RecipeIngredientDraft[], persisted: boolean): IngredientEditorItem[] {
+  // Bring loose ingredients from older drafts above the first header.
+  const groups = groupIngredients([
+    ...rows.filter((row) => !row.sectionName),
+    ...rows.filter((row) => row.sectionName),
+  ]);
+  return groups.flatMap(({ name, rows }) => {
+    const items: IngredientEditorItem[] = rows.map((row) => ({ ...row, kind: "ingredient", persisted }));
+    return name ? [{ kind: "section", name }, ...items] : items;
+  });
+}
 
 export interface RecipeFormInitial {
   id?: string;
@@ -74,6 +92,11 @@ function emptyIngredient(): RecipeIngredientDraft {
   };
 }
 
+function isBlankIngredient(row: RecipeIngredientDraft & { persisted: boolean }) {
+  return !row.persisted && !row.displayText.trim() && !row.quantityText.trim() && !row.unit &&
+    !row.rawText?.trim() && !row.ingredientId && !row.ingredientName?.trim() && !row.createIngredientName?.trim();
+}
+
 /** Parse a numeric-ish form field to int|undefined for the action payload. */
 function parseIntOr(value: string): number | undefined {
   const trimmed = value.trim();
@@ -99,14 +122,12 @@ export default function RecipeForm({
   const [cookTime, setCookTime] = useState(initial.cookTimeMinutes);
   const [totalTime, setTotalTime] = useState(initial.totalTimeMinutes);
   const [notes, setNotes] = useState(initial.notes);
-  const ingredientInitial = initial.ingredients.map((row) => ({
-    ...row,
-    persisted: mode === "edit",
-  }));
-  const ingredients = useRecipeEditorRows(
-    ingredientInitial,
-    () => ({ ...emptyIngredient(), persisted: false }),
+  const [initialItems] = useState(() => initialIngredientItems(initial.ingredients, mode === "edit"));
+  const ingredients = useRecipeEditorRows<IngredientEditorItem>(
+    initialItems,
+    () => ({ ...emptyIngredient(), kind: "ingredient", persisted: false }),
   );
+  const ingredientCount = ingredients.rows.filter(({ value }) => value.kind === "ingredient").length;
   const instructions = useRecipeEditorRows(initial.instructions, () => "");
   const [tagIds, setTagIds] = useState<Set<string>>(new Set(initial.tagIds));
   const [ingredientsOpen, setIngredientsOpen] = useState(mode === "create");
@@ -138,17 +159,35 @@ export default function RecipeForm({
   function setIngredient(id: string, patch: Partial<RecipeIngredientDraft>) {
     setError(null);
     setInvalidFieldId(null);
-    ingredients.update(id, (row) => ({ ...row, ...patch }));
+    ingredients.update(id, (row) => row.kind === "ingredient" ? { ...row, ...patch } : row);
   }
   function addIngredient() {
     setError(null);
     setInvalidFieldId(null);
     return ingredients.add();
   }
-  function removeIngredient(id: string) {
+
+  function addSection() {
+    setError(null);
+    setInvalidFieldId(null);
+    const id = ingredients.add({ kind: "section", name: "" });
+    const first = ingredients.rows[0]?.value;
+    if (ingredients.rows.length === 1 && first?.kind === "ingredient" && isBlankIngredient(first)) {
+      ingredients.move(id, 0);
+    }
+    return id;
+  }
+
+  function removeIngredientItem(id: string) {
     setError(null);
     setInvalidFieldId(null);
     ingredients.remove(id);
+  }
+
+  function moveIngredientItem(id: string, to: number) {
+    setError(null);
+    setInvalidFieldId(null);
+    ingredients.move(id, to);
   }
 
   function toggleTag(id: string) {
@@ -175,16 +214,20 @@ export default function RecipeForm({
     const cleanIngredients: Array<
       RecipeIngredientItemInput & { createIngredientName?: string }
     > = [];
-    for (const [idx, { id, value: row }] of ingredients.rows.entries()) {
-      const displayText = row.displayText.trim();
-      const quantityText = row.quantityText.trim();
-      if (!row.persisted && !displayText && !quantityText && !row.unit &&
-          !row.rawText?.trim() && !row.ingredientId && !row.ingredientName?.trim() &&
-          !row.createIngredientName?.trim()) {
+    let section: { id: string; name: string } | undefined;
+    let previousSection: typeof section;
+    let ingredientNumber = 0;
+    for (const { id, value: row } of ingredients.rows) {
+      if (row.kind === "section") {
+        section = { id, name: row.name.trim() };
         continue;
       }
+      ingredientNumber += 1;
+      const displayText = row.displayText.trim();
+      const quantityText = row.quantityText.trim();
+      if (isBlankIngredient(row)) continue;
 
-      const label = displayText || row.rawText?.trim() || `ingredient ${idx + 1}`;
+      const label = displayText || row.rawText?.trim() || `ingredient ${ingredientNumber}`;
       const measurements = requiredIngredientMeasurementsSchema.safeParse({
         quantity: parseQuantityText(quantityText),
         unit: row.unit,
@@ -212,8 +255,20 @@ export default function RecipeForm({
         return;
       }
 
+      if (section) {
+        if (!section.name || (previousSection?.name === section.name && previousSection.id !== section.id)) {
+          const fieldId = section.id;
+          setError(section.name ? "Give adjacent sections different names." : "Name each section that has ingredients.");
+          setInvalidFieldId(fieldId);
+          setIngredientsOpen(true);
+          requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
+          return;
+        }
+        previousSection = section;
+      }
       cleanIngredients.push({
         sortOrder: cleanIngredients.length,
+        ...(section ? { sectionName: section.name } : {}),
         displayText,
         rawText: row.rawText,
         ingredientId: row.createIngredientName ? "" : row.ingredientId ?? "",
@@ -484,7 +539,7 @@ export default function RecipeForm({
           {mode === "edit" ? (
             <button
               type="button"
-              aria-label={`Ingredients, ${ingredients.rows.length} ${ingredients.rows.length === 1 ? "ingredient" : "ingredients"}`}
+              aria-label={`Ingredients, ${ingredientCount} ${ingredientCount === 1 ? "ingredient" : "ingredients"}`}
               aria-expanded={ingredientsOpen}
               aria-controls="recipe-ingredients-content"
               onClick={() => setIngredientsOpen((open) => !open)}
@@ -492,7 +547,7 @@ export default function RecipeForm({
             >
               <span className="flex-1">Ingredients</span>
               <span className="font-ui text-sm font-normal text-muted-foreground">
-                {ingredients.rows.length} {ingredients.rows.length === 1 ? "ingredient" : "ingredients"}
+                {ingredientCount} {ingredientCount === 1 ? "ingredient" : "ingredients"}
               </span>
               <ChevronDown className={`size-5 shrink-0 transition-transform motion-reduce:transition-none ${ingredientsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
@@ -504,15 +559,33 @@ export default function RecipeForm({
           rows={ingredients.rows}
           disabled={pending}
           onAdd={addIngredient}
-          onMove={ingredients.move}
-          onRemove={removeIngredient}
+          onAddSection={addSection}
+          onMove={moveIngredientItem}
+          onRemove={removeIngredientItem}
+          isSection={(row) => row.kind === "section"}
           getText={(row) =>
-            [row.quantityText, row.unit.toLowerCase(), row.displayText]
+            row.kind === "section" ? row.name : [row.quantityText, row.unit.toLowerCase(), row.displayText]
               .filter(Boolean)
               .join(" ")
           }
         >
-          {({ id, value: row }, idx) => (
+          {({ id, value: row }, idx) => row.kind === "section" ? (
+            <Input
+              id={id}
+              value={row.name}
+              aria-label={`Section ${idx + 1} name`}
+              aria-invalid={invalidFieldId === id}
+              aria-describedby={invalidFieldId === id ? "recipe-form-error" : undefined}
+              placeholder="Section name"
+              maxLength={MAX_INGREDIENT_SECTION_NAME}
+              className="h-11 font-semibold"
+              onChange={(event) => {
+                setError(null);
+                setInvalidFieldId(null);
+                ingredients.update(id, { kind: "section", name: event.target.value });
+              }}
+            />
+          ) : (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-[5rem_5rem_minmax(0,1fr)]">
                 <div className="min-w-0 space-y-1">

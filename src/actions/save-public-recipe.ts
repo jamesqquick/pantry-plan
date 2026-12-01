@@ -42,6 +42,7 @@ export const savePublicRecipe = defineAction({
         quantity: recipeIngredient.quantity,
         unit: recipeIngredient.unit,
         displayText: recipeIngredient.displayText,
+        sectionName: recipeIngredient.sectionName,
       }).from(recipeIngredient).innerJoin(recipe, eq(recipeIngredient.recipeId, recipe.id))
         .where(and(scope, ne(recipe.userId, user.id)))
         .orderBy(asc(recipeIngredient.sortOrder), asc(recipeIngredient.id)),
@@ -96,7 +97,7 @@ export const savePublicRecipe = defineAction({
         }),
         ...chunkRows(instructions.map((row, sortOrder) => ({ ...row, recipeId: copyId, sortOrder })), 4)
           .map((rows) => db.insert(recipeInstruction).values(rows)),
-        ...chunkRows(ingredients.map((row, sortOrder) => ({ ...row, recipeId: copyId, sortOrder })), 6)
+        ...chunkRows(ingredients.map((row, sortOrder) => ({ ...row, recipeId: copyId, sortOrder })), 7)
           .map((rows) => db.insert(recipeIngredient).values(rows)),
       ]);
     } catch (error) {

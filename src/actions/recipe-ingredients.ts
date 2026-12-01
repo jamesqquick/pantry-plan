@@ -2,6 +2,7 @@ import { ActionError, defineAction } from "astro:actions";
 import { and, eq } from "drizzle-orm";
 import { setRecipeIngredientsSchema } from "@/features/recipes/recipe-ingredients.schemas";
 import { recipe, recipeIngredient } from "@/db";
+import { chunkRows } from "@/db/chunked-insert";
 import { getDb, queueSearchSync, requireUser } from "./_shared";
 
 export const recipeIngredients = {
@@ -27,30 +28,20 @@ export const recipeIngredients = {
         });
       }
 
-      // D1 doesn't support transactions across statements in a single call
-      // from Drizzle, but the sequence here is delete-then-insert and both
-      // are fine to retry. If the insert fails, the worst case is an empty
-      // ingredient list — user can resubmit.
-      await db
-        .delete(recipeIngredient)
-        .where(eq(recipeIngredient.recipeId, input.recipeId));
-
-      if (input.items.length > 0) {
-        await db.insert(recipeIngredient).values(
-          input.items.map((item) => ({
-            recipeId: input.recipeId,
-            ingredientId:
-              item.ingredientId && item.ingredientId !== ""
-                ? item.ingredientId
-                : null,
-            quantity: item.quantity,
-            unit: item.unit,
-            displayText: item.displayText?.trim() || "—",
-            rawText: item.rawText ?? null,
-            sortOrder: item.sortOrder,
-          }))
-        );
-      }
+      const rows = input.items.map((item) => ({
+        recipeId: input.recipeId,
+        ingredientId: item.ingredientId || null,
+        quantity: item.quantity,
+        unit: item.unit,
+        displayText: item.displayText.trim() || "—",
+        rawText: item.rawText ?? null,
+        sectionName: item.sectionName ?? null,
+        sortOrder: item.sortOrder,
+      }));
+      await db.batch([
+        db.delete(recipeIngredient).where(eq(recipeIngredient.recipeId, input.recipeId)),
+        ...chunkRows(rows, 9).map((chunk) => db.insert(recipeIngredient).values(chunk)),
+      ]);
 
       await queueSearchSync(ctx, db, [input.recipeId]);
       return { recipeId: input.recipeId };

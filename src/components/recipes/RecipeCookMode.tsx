@@ -11,6 +11,7 @@ import {
   type RecipeIngredientForScaling,
   type RecipeScale,
 } from "@/features/recipes/recipe-scaling";
+import { groupIngredients } from "@/features/recipes/group-ingredients";
 
 interface RecipeMetaItem {
   label: string;
@@ -123,6 +124,7 @@ export function RecipeCookMode({
       const amounts = RECIPE_SCALE_VALUES.map((size) => scaleRecipeIngredient(ingredient, size));
       return {
         amounts,
+        sectionName: ingredient.sectionName,
         texts: [...new Set(amounts.map(({ text }) => text))],
         mayNeedReview: amounts.some(({ status }) => status === "needs-review"),
       };
@@ -201,52 +203,57 @@ export function RecipeCookMode({
             {ingredients.length === 0 ? (
               <p className="mt-4 text-muted-foreground">No ingredients listed.</p>
             ) : (
-              <ul className="mt-4 divide-y divide-divider">
-                {ingredientOptions.map(({ amounts, texts, mayNeedReview }) => {
-                  const ingredient = amounts[scaleIndex]!;
-                  const checked = checkedIngredients.has(ingredient.id);
-                  const needsReview = scale !== 1 && ingredient.status === "needs-review";
-                  return (
-                    <li key={ingredient.id}>
-                      <label className="flex min-h-12 cursor-pointer items-start gap-3 py-3 text-base leading-relaxed">
-                        <input
-                          type="checkbox"
-                          aria-label={ingredient.text}
-                          aria-describedby={needsReview ? `cook-review-${ingredient.id}` : undefined}
-                          checked={checked}
-                          onChange={() =>
-                            setCheckedIngredients((current) =>
-                              toggleCheckedItem(current, ingredient.id),
-                            )
-                          }
-                          className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
-                        />
-                        <span
-                          className={cn(
-                            "min-w-0 flex-1 transition-opacity",
-                            checked && "text-muted-foreground line-through opacity-70",
-                          )}
-                        >
-                          {/* Stack every batch size so the longest wrapped amount sets the row height. */}
-                          <span className="grid grid-cols-1">
-                            {texts.map((text) => (
-                              <span key={text} className={cn("col-start-1 row-start-1", text !== ingredient.text && "invisible")} aria-hidden={text !== ingredient.text || undefined}>
-                                {text}
+              groupIngredients(ingredientOptions).map(({ name, rows }) => (
+                <div key={rows[0]!.amounts[scaleIndex]!.id} className="mt-4">
+                  {name && <h3 className="break-words font-semibold">{name}</h3>}
+                  <ul className="divide-y divide-divider">
+                    {rows.map(({ amounts, texts, mayNeedReview }) => {
+                      const ingredient = amounts[scaleIndex]!;
+                      const checked = checkedIngredients.has(ingredient.id);
+                      const needsReview = scale !== 1 && ingredient.status === "needs-review";
+                      return (
+                        <li key={ingredient.id}>
+                          <label className="flex min-h-12 cursor-pointer items-start gap-3 py-3 text-base leading-relaxed">
+                            <input
+                              type="checkbox"
+                              aria-label={ingredient.text}
+                              aria-describedby={needsReview ? `cook-review-${ingredient.id}` : undefined}
+                              checked={checked}
+                              onChange={() =>
+                                setCheckedIngredients((current) =>
+                                  toggleCheckedItem(current, ingredient.id),
+                                )
+                              }
+                              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+                            />
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 transition-opacity",
+                                checked && "text-muted-foreground line-through opacity-70",
+                              )}
+                            >
+                              {/* Stack every batch size so the longest wrapped amount sets the row height. */}
+                              <span className="grid grid-cols-1">
+                                {texts.map((text) => (
+                                  <span key={text} className={cn("col-start-1 row-start-1", text !== ingredient.text && "invisible")} aria-hidden={text !== ingredient.text || undefined}>
+                                    {text}
+                                  </span>
+                                ))}
                               </span>
-                            ))}
-                          </span>
-                          {canScale && mayNeedReview && (
-                            <span id={`cook-review-${ingredient.id}`} className={cn("mt-1 block text-meta font-normal text-muted-foreground", !needsReview && "invisible")} aria-hidden={!needsReview || undefined}>
-                              <span className="font-semibold text-foreground">Check amount</span>
-                              {" · Original amount shown for 1×"}
+                              {canScale && mayNeedReview && (
+                                <span id={`cook-review-${ingredient.id}`} className={cn("mt-1 block text-meta font-normal text-muted-foreground", !needsReview && "invisible")} aria-hidden={!needsReview || undefined}>
+                                  <span className="font-semibold text-foreground">Check amount</span>
+                                  {" · Original amount shown for 1×"}
+                                </span>
+                              )}
                             </span>
-                          )}
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))
             )}
           </section>
 

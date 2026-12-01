@@ -28,11 +28,13 @@ function ManagerProbe({ onReady }: { onReady: (manager: DragDropManager) => void
 function TestEditor({
   disabled = false,
   initial = ["Flour", "Eggs", "Milk"],
+  isSection,
   onManager,
   onSave,
 }: {
   disabled?: boolean;
   initial?: string[];
+  isSection?: (value: string) => boolean;
   onManager?: (manager: DragDropManager) => void;
   onSave?: (values: string[]) => void;
 }) {
@@ -46,6 +48,7 @@ function TestEditor({
         onAdd={items.add}
         onMove={items.move}
         onRemove={items.remove}
+        isSection={isSection}
         getText={(value) => value}
       >
         {(row, index) => (
@@ -248,6 +251,25 @@ describe("SortableRecipeList", () => {
 
     expect(values()).toEqual(["Eggs", "Flour", "Milk"]);
     expect(save).toHaveBeenCalledWith(["Eggs", "Flour", "Milk"]);
+  });
+
+  it("drags a section header across ingredients without moving the ingredients with it", async () => {
+    mockDragEnvironment();
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(<TestEditor initial={["Flour", "Dough", "Eggs"]} isSection={(value) => value === "Dough"} onSave={save} />);
+    const handle = screen.getByRole("button", { name: "Reorder section 1" });
+    handle.focus();
+
+    await user.keyboard("[Space]");
+    await waitFor(() => expect(handle.getAttribute("aria-pressed")).toBe("true"));
+    await user.keyboard("[ArrowUp]");
+    await waitFor(() => expect(values()).toEqual(["Dough", "Flour", "Eggs"]));
+    await user.keyboard("[Space]");
+    await waitFor(() => expect(handle.getAttribute("aria-pressed")).toBe("false"));
+    await user.click(screen.getByRole("button", { name: "Save order" }));
+
+    expect(save).toHaveBeenCalledWith(["Dough", "Flour", "Eggs"]);
   });
 
   it("keeps editing and removal attached to a row after it moves", async () => {

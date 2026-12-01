@@ -9,6 +9,7 @@ export type RecipeScale = (typeof RECIPE_SCALE_VALUES)[number];
 export interface RecipeIngredientForScaling extends IngredientLineFields {
   id: string;
   rawText?: string | null;
+  sectionName?: string | null;
 }
 
 export interface ScaledRecipeIngredient {

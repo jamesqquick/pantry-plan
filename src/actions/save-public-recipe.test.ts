@@ -76,6 +76,7 @@ beforeEach(() => {
     INSERT INTO RecipeIngredient (id, recipeId, ingredientId, quantity, unit, displayText, rawText, sortOrder, weightGrams, conversionNotes)
       VALUES ('second', 'source', 'private-pantry', 2, 'COUNT', 'onions', 'Private text', 5, 50, 'Private conversion'),
              ('first', 'source', NULL, 0.5, 'CUP', 'broth', NULL, 3, NULL, NULL);
+    UPDATE RecipeIngredient SET sectionName = 'Toppings' WHERE id = 'second';
     INSERT INTO RecipeInstruction (id, recipeId, sortOrder, text)
       VALUES ('step-b', 'source', 8, 'Serve.'), ('step-a', 'source', 5, 'Simmer.');
     INSERT INTO Tag (id, userId, name) VALUES ('private-tag', 'owner', 'Private tag');
@@ -99,8 +100,8 @@ it("copies public fields and owns the photo independently of the source", async 
   expect(copied?.imageUrl).toMatch(new RegExp(`^/recipe-photos/${id}\\?v=`));
   const where = eq(recipeIngredient.recipeId, id);
   expect(await test.db.select().from(recipeIngredient).where(where).orderBy(recipeIngredient.sortOrder)).toMatchObject([
-    { quantity: 0.5, unit: "CUP", displayText: "broth", ingredientId: null },
-    { quantity: 2, unit: "COUNT", displayText: "onions", ingredientId: null, rawText: null, weightGrams: null, conversionNotes: null },
+    { quantity: 0.5, unit: "CUP", displayText: "broth", ingredientId: null, sectionName: null },
+    { quantity: 2, unit: "COUNT", displayText: "onions", ingredientId: null, rawText: null, weightGrams: null, conversionNotes: null, sectionName: "Toppings" },
   ]);
   expect(await test.db.select({ text: recipeInstruction.text }).from(recipeInstruction)
     .where(eq(recipeInstruction.recipeId, id)).orderBy(recipeInstruction.sortOrder)).toEqual([{ text: "Simmer." }, { text: "Serve." }]);

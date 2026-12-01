@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDb, ingredient, recipe, recipeIngredient } from "@/db";
 import { createTestDb } from "@/test/d1";
-import { loadOwnedRecipeAvailability } from "./recipes";
+import { loadOwnedOrderRecipeData, loadOwnedRecipeAvailability } from "./recipes";
+import { buildGroceryList } from "./aggregate";
 
 let test: ReturnType<typeof createTestDb>;
 
@@ -19,6 +20,20 @@ beforeEach(() => {
 });
 
 afterEach(() => test.sqlite.close());
+
+it("combines the same grocery ingredient across recipe sections", async () => {
+  await test.db.insert(ingredient).values({
+    id: "butter", name: "Butter", normalizedName: "butter", costBasisUnit: "G",
+  });
+  await test.db.insert(recipe).values({ id: "cookies", userId: "cook", title: "Cookies" });
+  await test.db.insert(recipeIngredient).values([
+    { recipeId: "cookies", ingredientId: "butter", displayText: "butter", unit: "G", quantity: 120, sectionName: "Cookie dough", sortOrder: 0 },
+    { recipeId: "cookies", ingredientId: "butter", displayText: "butter", unit: "G", quantity: 30, sectionName: "Ganache", sortOrder: 1 },
+  ]);
+  const { recipes } = await loadOwnedOrderRecipeData(test.db, "cook", ["cookies"]);
+  const { totals } = buildGroceryList({ recipes, orderItems: [{ recipeId: "cookies", batches: 2 }] });
+  expect(totals).toMatchObject([{ ingredientId: "butter", totalBasisQty: 300 }]);
+});
 
 describe("loadOwnedRecipeAvailability", () => {
   it("summarizes owned recipe issues using visible ingredients only", async () => {

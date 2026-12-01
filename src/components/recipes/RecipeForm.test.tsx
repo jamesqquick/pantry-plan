@@ -3,11 +3,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { asc } from "drizzle-orm";
 import type { DatabaseSync } from "node:sqlite";
 
 import { recipeIngredient } from "@/db";
+import { createRecipeToolSchema } from "@/features/mcp/mcp.schemas";
 import { createTestDb } from "@/test/d1";
 import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
+import { createMcpRecipe } from "@/lib/mcp/create-recipe";
 import { formatQuantityForInput } from "@/lib/quantity/quantity";
 import RecipeForm, { type RecipeFormInitial, type RecipeFormMode } from "./RecipeForm";
 
@@ -98,6 +101,114 @@ beforeEach(() => {
     ],
     error: undefined,
   });
+});
+
+it("assigns ingredients by list position as headers move, are renamed, and are removed", async () => {
+  const user = userEvent.setup();
+  renderForm("create", initial);
+
+  const addSection = screen.getByRole("button", { name: "Add section" });
+  await user.click(addSection);
+  const dough = screen.getByRole("textbox", { name: "Section 1 name" });
+  await waitFor(() => expect(document.activeElement).toBe(dough));
+  await user.type(dough, "Cookie dough");
+  await user.click(screen.getByRole("button", { name: "Move section 1 up" }));
+  await user.click(screen.getByRole("button", { name: "Move section 1 up" }));
+
+  await user.click(addSection);
+  const filling = screen.getByRole("textbox", { name: "Section 2 name" });
+  await user.click(screen.getByRole("button", { name: "Move ingredient 2 down" }));
+  expect(screen.queryByRole("button", { name: /Options for ingredient/i })).toBeNull();
+  const save = screen.getByRole("button", { name: "Create recipe" });
+  await user.click(save);
+  expect(screen.getByText("Name each section that has ingredients.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(filling));
+
+  await user.type(filling, "Cookie dough");
+  await user.click(save);
+  expect(screen.getByText("Give adjacent sections different names.")).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+
+  await user.clear(filling);
+  await user.type(filling, " Ganache ");
+  await user.click(save);
+  expect(create.mock.calls[0]![0].ingredientsStructured).toMatchObject([
+    { displayText: "Flour", sectionName: "Cookie dough", sortOrder: 0 },
+    { displayText: "Eggs", sectionName: "Ganache", sortOrder: 1 },
+  ]);
+
+  await user.click(screen.getByRole("button", { name: "Remove section 2" }));
+  await user.click(save);
+  expect(create.mock.calls[1]![0].ingredientsStructured).toMatchObject([
+    { displayText: "Flour", sectionName: "Cookie dough", sortOrder: 0 },
+    { displayText: "Eggs", sectionName: "Cookie dough", sortOrder: 1 },
+  ]);
+});
+
+it("inserts the first header before the blank ingredient in a new recipe", async () => {
+  const user = userEvent.setup();
+  renderForm("create", { ...validInitial, ingredients: [] });
+  await user.click(screen.getByRole("button", { name: "Add section" }));
+  const rows = within(screen.getByRole("list", { name: "Ingredients" })).getAllByRole("listitem");
+  expect(within(rows[0]!).getByRole("textbox", { name: "Section 1 name" })).toBeTruthy();
+  expect(within(rows[1]!).getByRole("textbox", { name: "Ingredient 1 name" })).toBeTruthy();
+});
+
+it("loads saved headers and keeps ingredients in place when deleting the first header", async () => {
+  const user = userEvent.setup();
+  renderForm("edit", {
+    ...initial,
+    ingredients: [
+      { ...initial.ingredients[0]!, sectionName: "Dough" },
+      { ...initial.ingredients[1]!, sectionName: "Filling" },
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Ingredients, 2 ingredients" }));
+  expect(screen.getByRole("textbox", { name: "Section 1 name" })).toHaveProperty("value", "Dough");
+  await user.click(screen.getByRole("button", { name: "Remove section 1" }));
+  await user.click(screen.getByRole("button", { name: "Add section" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const saved = update.mock.calls[0]![0].ingredientsStructured;
+  expect(saved).toMatchObject([
+    { displayText: "Flour", sortOrder: 0 },
+    { displayText: "Eggs", sectionName: "Filling", sortOrder: 1 },
+  ]);
+  expect(saved[0]).not.toHaveProperty("sectionName");
+});
+
+it("preserves repeated and case-distinct MCP sections when saving a title edit", async () => {
+  const test = createTestDb();
+  sqlite = test.sqlite;
+  sqlite.exec(`INSERT INTO user (id, name, email, createdAt, updatedAt)
+    VALUES ('cook', 'Cook', 'cook@example.test', 1, 1)`);
+  const input = createRecipeToolSchema.parse({
+    title: "Layer cake",
+    ingredients: [
+      { displayText: "salt" },
+      { displayText: "flour", sectionName: "Dough" },
+      { displayText: "butter", sectionName: "dough" },
+      { displayText: "eggs", sectionName: "Dough" },
+    ].map((row) => ({ ...row, quantity: 1, unit: "COUNT" })),
+    instructions: ["Mix."],
+  });
+  const { recipeId } = await createMcpRecipe(test.db, "cook", input);
+  const rows = await test.db.select().from(recipeIngredient).orderBy(asc(recipeIngredient.sortOrder));
+  renderForm("edit", {
+    ...validInitial,
+    id: recipeId,
+    title: input.title,
+    ingredients: rows.map((row) => ({ ...row, unit: row.unit ?? "", quantityText: formatQuantityForInput(row.quantity) })),
+  });
+
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Title"), " with butter");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(update).toHaveBeenCalledOnce();
+  expect(update.mock.calls[0]![0].ingredientsStructured.map(
+    ({ displayText, sectionName }: { displayText: string; sectionName?: string }) => [displayText, sectionName],
+  )).toEqual(input.ingredients.map(({ displayText, sectionName }) => [displayText, sectionName]));
 });
 
 it("publishes the draft only when Save changes succeeds", async () => {
