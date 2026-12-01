@@ -107,9 +107,10 @@ export async function editMcpRecipe(
           unit: item.unit,
           displayText: item.displayText.trim(),
           rawText: item.rawText ?? null,
+          sectionName: item.sectionName ?? null,
           sortOrder,
         })),
-        8,
+        9,
       ).map((chunk) => db.insert(recipeIngredient).values(chunk)),
     );
   }

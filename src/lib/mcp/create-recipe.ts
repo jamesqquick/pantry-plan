@@ -32,6 +32,7 @@ export async function createMcpRecipe(
     unit: item.unit,
     displayText: item.displayText.trim(),
     rawText: item.rawText ?? null,
+    sectionName: item.sectionName ?? null,
     sortOrder,
   }));
 
@@ -52,7 +53,7 @@ export async function createMcpRecipe(
     ...chunkRows(instructionRows, 4).map((chunk) =>
       db.insert(recipeInstruction).values(chunk),
     ),
-    ...chunkRows(ingredientRows, 8).map((chunk) =>
+    ...chunkRows(ingredientRows, 9).map((chunk) =>
       db.insert(recipeIngredient).values(chunk),
     ),
     ...mcpRecipeTagStatements(db, userId, recipeId, input.tags ?? []),

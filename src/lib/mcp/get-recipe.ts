@@ -53,6 +53,7 @@ export async function getMcpRecipe(
         unit: recipeIngredient.unit,
         displayText: recipeIngredient.displayText,
         rawText: recipeIngredient.rawText,
+        sectionName: recipeIngredient.sectionName,
       })
       .from(recipeIngredient)
       .where(eq(recipeIngredient.recipeId, recipeId))
@@ -74,7 +75,10 @@ export async function getMcpRecipe(
   return {
     ...details,
     imageUrl: ownerRecipeImageUrl({ ...details, imageStorageKey }, origin),
-    ingredients,
+    ingredients: ingredients.map(({ sectionName, ...line }) => ({
+      ...line,
+      ...(sectionName ? { sectionName } : {}),
+    })),
     instructions: instructions.map((instruction) => instruction.text),
     tags: tags.map((tag) => tag.name),
   };

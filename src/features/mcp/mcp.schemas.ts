@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { INGREDIENT_UNITS } from "@/db/schema/enums";
 import { requiredIngredientMeasurementsSchema } from "@/features/recipes/ingredient-measurements";
+import { ingredientSectionNameSchema } from "@/features/recipes/recipe-ingredients.schemas";
 import { optionalHttpUrlSchema } from "@/lib/url";
 
 const validDateStringSchema = z
@@ -33,6 +34,7 @@ const mcpRecipeIngredientSchema = requiredIngredientMeasurementsSchema
       .nullable()
       .optional()
       .describe("Optional original ingredient line; it does not replace quantity or unit fields."),
+    sectionName: ingredientSectionNameSchema.describe("Optional ingredient section heading, such as Cookie dough. Preserve it when editing a grouped ingredient."),
   })
   .strict();
 
@@ -156,6 +158,7 @@ export const recipeDetailsOutputSchema = z.object({
     unit: z.enum(INGREDIENT_UNITS),
     displayText: z.string(),
     rawText: z.string().nullable().optional(),
+    sectionName: ingredientSectionNameSchema,
   }).strict()),
   instructions: z.array(z.string()),
   tags: z.array(z.string()),

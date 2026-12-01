@@ -16,8 +16,8 @@ export function useRecipeEditorRows<T>(initial: readonly T[], emptyValue: () => 
     })),
   );
 
-  function add() {
-    const row = { id: `${listId}-${nextId.current++}`, value: emptyValue() };
+  function add(value = emptyValue()) {
+    const row = { id: `${listId}-${nextId.current++}`, value };
     setRows((current) => [...current, row]);
     return row.id;
   }
@@ -51,5 +51,5 @@ export function useRecipeEditorRows<T>(initial: readonly T[], emptyValue: () => 
     });
   }
 
-  return { rows, add, update, remove, move };
+  return { rows, setRows, add, update, remove, move };
 }

@@ -221,10 +221,11 @@ describe("public recipe page", () => {
   });
 
   it("projects only public fields and renders text, order, measurements, and checked media", async () => {
+    test.sqlite.exec("UPDATE RecipeIngredient SET sectionName = 'Toppings' WHERE id = 'private-line-id'");
     const projected = await getPublicRecipe(test.db, runtime.env.RECIPE_PHOTOS, slug, [new URL(origin)]);
     expect(projected).toEqual({
       title: "<script>alert(1)</script> Soup", servings: 4, prepTimeMinutes: 10, cookTimeMinutes: 20, totalTimeMinutes: 30,
-      ingredients: [{ displayText: "broth", quantity: 0.5, unit: "CUP" }, { displayText: "<img src=x onerror=alert(1)> onions", quantity: 2, unit: "COUNT" }],
+      ingredients: [{ displayText: "broth", quantity: 0.5, unit: "CUP" }, { displayText: "<img src=x onerror=alert(1)> onions", quantity: 2, unit: "COUNT", sectionName: "Toppings" }],
       instructions: ["Simmer for 20 minutes.", "Serve <svg onload=alert(1)> warm."],
       sourceUrl: "https://cook.example.com", photoPath: `/r/${slug}/photo`,
     });
@@ -238,6 +239,7 @@ describe("public recipe page", () => {
     expect(html).not.toContain("Shared recipe");
     expect(html).not.toMatch(/<footer\b|Shared with Quick Pantry/i);
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; Soup");
+    expect(html).toMatch(/<h3[^>]*>Toppings<\/h3>/);
     expect(html).toMatch(/1\/2 cup broth[\s\S]+2 &lt;img src=x onerror=alert\(1\)&gt; onions/);
     expect(html).toMatch(/Simmer for 20 minutes\.[\s\S]+Serve &lt;svg onload=alert\(1\)&gt; warm\./);
     expect(html).toContain(`src="/r/${slug}/photo"`);

@@ -44,6 +44,7 @@ const [ingredients, instructions, tagLinks, allTags, canPublish, sharing] = awai
   db
     .select({
       displayText: recipeIngredient.displayText,
+      sectionName: recipeIngredient.sectionName,
       quantity: recipeIngredient.quantity,
       unit: recipeIngredient.unit,
       rawText: recipeIngredient.rawText,
@@ -75,6 +76,7 @@ const [ingredients, instructions, tagLinks, allTags, canPublish, sharing] = awai
 
 const ingredientDrafts: RecipeIngredientDraft[] = ingredients.map((i) => ({
   displayText: i.displayText,
+  sectionName: i.sectionName,
   quantityText: formatQuantityForInput(i.quantity),
   unit: (i.unit ?? "") as RecipeIngredientDraft["unit"],
   rawText: i.rawText,

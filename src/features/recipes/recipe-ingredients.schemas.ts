@@ -5,6 +5,9 @@ const MAX_INGREDIENT_LINE_DISPLAY = 500;
 const MAX_INGREDIENT_LINE_RAW = 1_000;
 const MAX_LINES_PER_RECIPE = 200;
 
+export const MAX_INGREDIENT_SECTION_NAME = 100;
+export const ingredientSectionNameSchema = z.string().trim().min(1).max(MAX_INGREDIENT_SECTION_NAME).nullish();
+
 export const recipeIngredientItemSchema = z.object({
   id: z.string().max(100).optional(),
   /** When empty/null, line is stored as unmapped (excluded from cost/totals). */
@@ -17,6 +20,7 @@ export const recipeIngredientItemSchema = z.object({
     .max(MAX_INGREDIENT_LINE_DISPLAY),
   /** Full raw line (e.g. from import); optional. */
   rawText: z.string().max(MAX_INGREDIENT_LINE_RAW).optional().nullable(),
+  sectionName: ingredientSectionNameSchema,
   sortOrder: z.coerce.number().int().min(0),
 });
 

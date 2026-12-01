@@ -100,6 +100,33 @@ beforeEach(() => {
   });
 });
 
+it("groups reviewed ingredients, renames sections, and keeps ingredients when removing a section", async () => {
+  const user = userEvent.setup();
+  renderForm("create", initial);
+  expect(screen.queryByRole("textbox", { name: "Ingredient section name" })).toBeNull();
+
+  const addSection = screen.getByRole("button", { name: "Add section" });
+  await user.click(addSection);
+  await user.click(addSection);
+  const [dough, filling] = screen.getAllByRole<HTMLInputElement>("textbox", { name: "Ingredient section name" });
+  await user.type(dough!, "Cookie dough");
+  await user.type(filling!, "Filling");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Move ingredient 1 to section" }), dough!.id);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Move ingredient 1 to section" }), filling!.id);
+  await user.clear(filling!);
+  await user.type(filling!, "Ganache");
+  await user.click(screen.getAllByRole("button", { name: "Remove section" })[0]!);
+  await user.click(screen.getByRole("button", { name: "Create recipe" }));
+
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({
+    ingredientsStructured: [
+      expect.objectContaining({ displayText: "Flour", sortOrder: 0 }),
+      expect.objectContaining({ displayText: "Eggs", sectionName: "Ganache", sortOrder: 1 }),
+    ],
+  }));
+  expect(create.mock.calls[0]![0].ingredientsStructured[0]).not.toHaveProperty("sectionName");
+});
+
 it("publishes the draft only when Save changes succeeds", async () => {
   const user = userEvent.setup();
   const publicUrl = "https://quickpantry.app/r/server-link";

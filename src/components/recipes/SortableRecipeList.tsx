@@ -7,7 +7,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/dom";
-import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
+import { DragDropProvider, DragOverlay, useDroppable } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 
@@ -25,6 +25,14 @@ interface SortableRecipeListProps<T> {
   onMove: (id: string, to: number) => void;
   onRemove: (id: string) => void;
   getText: (value: T) => string;
+  sections?: {
+    id: string;
+    label: string;
+    start: number;
+    end: number;
+    heading: ReactNode;
+  }[];
+  onDropInSection?: (rowId: string, sectionId: string) => void;
   children: (row: RecipeEditorRow<T>, index: number) => ReactNode;
 }
 
@@ -46,13 +54,23 @@ const accessibility = Accessibility.configure({
       if (!isSortable(source)) return;
       return `${source.data.label} picked up. Position ${source.initialIndex + 1} of ${source.data.count}.`;
     },
-    dragover({ operation: { source } }: DragOverEvent) {
+    dragover({ operation: { source, target } }: DragOverEvent) {
       if (!isSortable(source)) return;
+      if (source.data.hasSections) {
+        if (!target || target.id === source.id) return;
+        return `${source.data.label} over ${target.data.label}.`;
+      }
       return `${source.data.label}, position ${source.index + 1} of ${source.data.count}.`;
     },
-    dragend({ canceled, operation: { source } }: DragEndEvent) {
+    dragend({ canceled, operation: { source, target } }: DragEndEvent) {
       if (canceled) return "Reordering canceled. Order unchanged.";
       if (!isSortable(source)) return;
+      if (source.data.hasSections) {
+        if (!target || target.id === source.id) return "Order unchanged.";
+        return typeof target.data.sectionId === "string"
+          ? `${source.data.label} dropped in ${target.data.label}.`
+          : `${source.data.label} moved to ${target.data.label}'s position.`;
+      }
       return `${source.data.label} moved to position ${source.index + 1} of ${source.data.count}.`;
     },
   },
@@ -69,6 +87,7 @@ function SortableRecipeRow({
   text,
   disabled,
   dragging,
+  hasSections,
   onMove,
   onRemove,
   children,
@@ -80,22 +99,24 @@ function SortableRecipeRow({
   text: string;
   disabled: boolean;
   dragging: boolean;
+  hasSections: boolean;
   onMove: SortableRecipeListProps<unknown>["onMove"];
   onRemove: SortableRecipeListProps<unknown>["onRemove"];
   children: ReactNode;
 }) {
   const label = `${kind === "ingredient" ? "Ingredient" : "Step"} ${index + 1}`;
   const data = useMemo(
-    () => ({ label, text: text.trim() || label, count }),
-    [label, text, count],
+    () => ({ label, text: text.trim() || label, count, hasSections }),
+    [label, text, count, hasSections],
   );
-  const { ref, handleRef, isDragSource } = useSortable({
+  const sortable = useSortable({
     id,
     index,
-    disabled: disabled || count < 2,
+    disabled: disabled || (!hasSections && count < 2),
     data,
     transition: { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
   });
+  const { ref, handleRef, isDragSource } = sortable;
 
   return (
     <li
@@ -104,13 +125,14 @@ function SortableRecipeRow({
       className={cn(
         "min-w-0 rounded-xl border border-border bg-card p-3 transition-[border-color,box-shadow] motion-reduce:transition-none sm:p-4",
         isDragSource && "border-primary/50 bg-primary/5 ring-2 ring-primary/15",
+        hasSections && dragging && !isDragSource && sortable.isDropTarget && "border-primary",
       )}
     >
       <div className="-mx-1 -mt-1 mb-2 flex items-center gap-1">
         <button
           ref={handleRef}
           type="button"
-          disabled={disabled || count < 2}
+          disabled={disabled || (!hasSections && count < 2)}
           aria-label={`Reorder ${kind} ${index + 1}`}
           title="Hold and drag to reorder"
           className={cn(
@@ -173,6 +195,32 @@ function SortableRecipeRow({
   );
 }
 
+function SectionDropTarget({
+  id,
+  label,
+  disabled,
+  children,
+}: {
+  id: string;
+  label: string;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  const data = useMemo(() => ({ sectionId: id, label }), [id, label]);
+  const { ref, isDropTarget } = useDroppable({ id, disabled, data });
+  return (
+    <li
+      ref={ref}
+      className={cn(
+        "rounded-xl border border-dashed border-border p-3",
+        isDropTarget && "border-primary bg-primary/10",
+      )}
+    >
+      {children}
+    </li>
+  );
+}
+
 export function SortableRecipeList<T>({
   kind,
   rows,
@@ -181,6 +229,8 @@ export function SortableRecipeList<T>({
   onMove,
   onRemove,
   getText,
+  sections,
+  onDropInSection,
   children,
 }: SortableRecipeListProps<T>) {
   const [dragging, setDragging] = useState(false);
@@ -199,6 +249,26 @@ export function SortableRecipeList<T>({
     });
   }
 
+  function renderRow(row: RecipeEditorRow<T>, index: number) {
+    return (
+      <SortableRecipeRow
+        key={row.id}
+        id={row.id}
+        index={index}
+        count={rows.length}
+        kind={kind}
+        text={getText(row.value)}
+        disabled={disabled}
+        dragging={dragging}
+        hasSections={!!sections}
+        onMove={moveRow}
+        onRemove={onRemove}
+      >
+        {children(row, index)}
+      </SortableRecipeRow>
+    );
+  }
+
   return (
     <DragDropProvider
       sensors={(defaults) => [
@@ -210,36 +280,36 @@ export function SortableRecipeList<T>({
         setDragging(true);
         setAnnouncement("");
       }}
+      // Keep headings in place; apply cross-section sorting when the drag ends.
+      onDragOver={sections ? (event) => event.preventDefault() : undefined}
       onDragEnd={(event) => {
         setDragging(false);
-        const { source } = event.operation;
+        const { source, target } = event.operation;
         if (disabled || event.canceled || !isSortable(source)) return;
-        onMove(String(source.id), source.index);
+        const sectionId = target?.data.sectionId;
+        if (typeof sectionId === "string") {
+          onDropInSection?.(String(source.id), sectionId);
+          return;
+        }
+        const index = sections ? rows.findIndex((row) => row.id === target?.id) : source.index;
+        if (index >= 0) onMove(String(source.id), index);
       }}
     >
       <p className="text-meta leading-relaxed text-muted-foreground">
-        Hold the grip to drag, or use the arrows to reorder.
+        {sections
+          ? "Drag an ingredient onto a section heading to move it there, or use the arrows to reorder."
+          : "Hold the grip to drag, or use the arrows to reorder."}
       </p>
       <List
         aria-label={kind === "ingredient" ? "Ingredients" : "Instructions"}
         className="space-y-3"
       >
-        {rows.map((row, index) => (
-          <SortableRecipeRow
-            key={row.id}
-            id={row.id}
-            index={index}
-            count={rows.length}
-            kind={kind}
-            text={getText(row.value)}
-            disabled={disabled}
-            dragging={dragging}
-            onMove={moveRow}
-            onRemove={onRemove}
-          >
-            {children(row, index)}
-          </SortableRecipeRow>
-        ))}
+        {sections
+          ? sections.flatMap(({ id, label, start, end, heading }) => [
+              <SectionDropTarget key={id} id={id} label={label} disabled={disabled}>{heading}</SectionDropTarget>,
+              ...rows.slice(start, end).map((row, index) => renderRow(row, start + index)),
+            ])
+          : rows.map(renderRow)}
       </List>
       <Button
         type="button"

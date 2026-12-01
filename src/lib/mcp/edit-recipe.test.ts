@@ -134,7 +134,7 @@ describe("editMcpRecipe", () => {
       recipeId: "recipe-1",
       ingredients: [
         { quantity: 1, unit: "CUP", displayText: "stock" },
-        { quantity: 2, unit: "COUNT", displayText: "tomatoes", rawText: "diced tomatoes" },
+        { quantity: 2, unit: "COUNT", displayText: "tomatoes", rawText: "diced tomatoes", sectionName: "Toppings" },
       ],
       instructions: ["Combine", "Simmer"],
     });
@@ -159,6 +159,7 @@ describe("editMcpRecipe", () => {
             unit: "CUP",
             displayText: "stock",
             rawText: null,
+            sectionName: null,
             sortOrder: 0,
           },
           {
@@ -168,6 +169,7 @@ describe("editMcpRecipe", () => {
             unit: "COUNT",
             displayText: "tomatoes",
             rawText: "diced tomatoes",
+            sectionName: "Toppings",
             sortOrder: 1,
           },
         ],

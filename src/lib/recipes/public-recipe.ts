@@ -47,6 +47,7 @@ export async function getPublicRecipe(db: Db, bucket: R2Bucket, slug: string, ap
     }).from(recipe).where(scope).limit(1),
     db.select({
       displayText: recipeIngredient.displayText,
+      sectionName: recipeIngredient.sectionName,
       quantity: recipeIngredient.quantity,
       unit: recipeIngredient.unit,
     }).from(recipeIngredient).innerJoin(recipe, eq(recipeIngredient.recipeId, recipe.id))
@@ -61,8 +62,9 @@ export async function getPublicRecipe(db: Db, bucket: R2Bucket, slug: string, ap
   const photo = imageStorageKey && await getRecipePhotoMetadata(bucket, imageStorageKey).catch(() => null);
   return {
     ...details,
-    ingredients: ingredients.map(({ unit, ...line }) => ({
+    ingredients: ingredients.map(({ unit, sectionName, ...line }) => ({
       ...line,
+      ...(sectionName ? { sectionName } : {}),
       unit: INGREDIENT_UNITS.includes(unit) ? unit : null,
     })),
     instructions: instructions.map(({ text }) => text),

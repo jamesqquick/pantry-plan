@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { actions } from "astro:actions";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
+import { arrayMove } from "@dnd-kit/helpers";
 import { INGREDIENT_UNITS, type IngredientUnit } from "@/db/schema/enums";
 import { parseQuantityText } from "@/lib/quantity/quantity";
 import { Button } from "@/components/ui/Button";
@@ -20,7 +21,7 @@ import {
 import { RecipeTags } from "@/components/recipes/RecipeTags";
 import { IngredientMapper } from "@/components/recipes/IngredientMapper";
 import { requiredIngredientMeasurementsSchema } from "@/features/recipes/ingredient-measurements";
-import type { RecipeIngredientItemInput } from "@/features/recipes/recipe-ingredients.schemas";
+import { MAX_INGREDIENT_SECTION_NAME, type RecipeIngredientItemInput } from "@/features/recipes/recipe-ingredients.schemas";
 import { SortableRecipeList } from "./SortableRecipeList";
 import { useRecipeEditorRows } from "./useRecipeEditorRows";
 import { RecipePhotoFields } from "./RecipePhotoFields";
@@ -28,9 +29,11 @@ import { RecipeSharing, type RecipeSharingSettings } from "./RecipeSharing";
 import { recipeVisibilityToastKey } from "./RecipeVisibilityToast";
 
 export type RecipeFormMode = "create" | "edit";
+const UNSECTIONED = "unsectioned";
 
 export type RecipeIngredientDraft = {
   displayText: string;
+  sectionName?: string | null;
   quantityText: string;
   unit: IngredientUnit | "";
   rawText: string | null;
@@ -99,14 +102,24 @@ export default function RecipeForm({
   const [cookTime, setCookTime] = useState(initial.cookTimeMinutes);
   const [totalTime, setTotalTime] = useState(initial.totalTimeMinutes);
   const [notes, setNotes] = useState(initial.notes);
+  const [sections, setSections] = useState(() =>
+    [...new Set(initial.ingredients.map((row) => row.sectionName).filter((name): name is string => !!name))]
+      .map((name) => ({ id: `section-${name}`, name })),
+  );
   const ingredientInitial = initial.ingredients.map((row) => ({
     ...row,
+    sectionId: row.sectionName ? `section-${row.sectionName}` : UNSECTIONED,
     persisted: mode === "edit",
   }));
   const ingredients = useRecipeEditorRows(
     ingredientInitial,
-    () => ({ ...emptyIngredient(), persisted: false }),
+    () => ({ ...emptyIngredient(), sectionId: UNSECTIONED, persisted: false }),
   );
+  const groups = [{ id: UNSECTIONED, name: "Unsectioned" }, ...sections].map((section) => ({
+    ...section,
+    rows: ingredients.rows.filter(({ value }) => value.sectionId === section.id),
+  }));
+  const orderedIngredients = groups.flatMap((group) => group.rows);
   const instructions = useRecipeEditorRows(initial.instructions, () => "");
   const [tagIds, setTagIds] = useState<Set<string>>(new Set(initial.tagIds));
   const [ingredientsOpen, setIngredientsOpen] = useState(mode === "create");
@@ -140,15 +153,49 @@ export default function RecipeForm({
     setInvalidFieldId(null);
     ingredients.update(id, (row) => ({ ...row, ...patch }));
   }
-  function addIngredient() {
+  function addIngredient(sectionId = UNSECTIONED) {
     setError(null);
     setInvalidFieldId(null);
-    return ingredients.add();
+    return ingredients.add({ ...emptyIngredient(), sectionId, persisted: false });
   }
   function removeIngredient(id: string) {
     setError(null);
     setInvalidFieldId(null);
     ingredients.remove(id);
+  }
+
+  function addSection() {
+    const id = `section-${crypto.randomUUID()}`;
+    setSections((current) => [...current, { id, name: "" }]);
+    requestAnimationFrame(() => document.getElementById(id)?.focus());
+  }
+
+  function removeSection(sectionId: string) {
+    setSections((current) => current.filter(({ id }) => id !== sectionId));
+    ingredients.setRows((current) => current.map((row) => row.value.sectionId === sectionId
+      ? { ...row, value: { ...row.value, sectionId: UNSECTIONED } }
+      : row));
+  }
+
+  function moveIngredient(id: string, to: number) {
+    const from = orderedIngredients.findIndex((row) => row.id === id);
+    const destination = orderedIngredients[to];
+    if (from < 0 || from === to || !destination) return;
+    const moved = arrayMove(orderedIngredients, from, to);
+    const row = moved[to]!;
+    moved[to] = { ...row, value: { ...row.value, sectionId: destination.value.sectionId } };
+    ingredients.setRows(moved);
+  }
+
+  function moveIngredientToSection(id: string, sectionId: string) {
+    ingredients.setRows((current) => {
+      const row = current.find((item) => item.id === id);
+      if (!row || row.value.sectionId === sectionId) return current;
+      return [...current.filter((item) => item.id !== id), {
+        ...row,
+        value: { ...row.value, sectionId },
+      }];
+    });
   }
 
   function toggleTag(id: string) {
@@ -175,7 +222,8 @@ export default function RecipeForm({
     const cleanIngredients: Array<
       RecipeIngredientItemInput & { createIngredientName?: string }
     > = [];
-    for (const [idx, { id, value: row }] of ingredients.rows.entries()) {
+    const savedSectionNames = new Map<string, string>();
+    for (const [idx, { id, value: row }] of orderedIngredients.entries()) {
       const displayText = row.displayText.trim();
       const quantityText = row.quantityText.trim();
       if (!row.persisted && !displayText && !quantityText && !row.unit &&
@@ -212,8 +260,21 @@ export default function RecipeForm({
         return;
       }
 
+      const sectionName = sections.find((section) => section.id === row.sectionId)?.name.trim();
+      if (sectionName !== undefined) {
+        const key = sectionName.toLowerCase();
+        const existingSectionId = savedSectionNames.get(key);
+        if (!sectionName || (existingSectionId !== undefined && existingSectionId !== row.sectionId)) {
+          setError(sectionName ? "Use a different name for each ingredient section." : "Name each section that has ingredients.");
+          setIngredientsOpen(true);
+          requestAnimationFrame(() => document.getElementById(row.sectionId)?.focus());
+          return;
+        }
+        savedSectionNames.set(key, row.sectionId);
+      }
       cleanIngredients.push({
         sortOrder: cleanIngredients.length,
+        ...(sectionName ? { sectionName } : {}),
         displayText,
         rawText: row.rawText,
         ingredientId: row.createIngredientName ? "" : row.ingredientId ?? "",
@@ -501,11 +562,52 @@ export default function RecipeForm({
         <div id="recipe-ingredients-content" hidden={mode === "edit" && !ingredientsOpen} className="space-y-3">
         <SortableRecipeList
           kind="ingredient"
-          rows={ingredients.rows}
+          rows={orderedIngredients}
           disabled={pending}
           onAdd={addIngredient}
-          onMove={ingredients.move}
+          onMove={moveIngredient}
           onRemove={removeIngredient}
+          onDropInSection={moveIngredientToSection}
+          sections={sections.length ? groups.map((group, index) => {
+            const start = groups.slice(0, index).reduce((count, { rows }) => count + rows.length, 0);
+            return {
+              id: group.id,
+              label: group.name.trim() || `Section ${index}`,
+              start,
+              end: start + group.rows.length,
+              heading: group.id !== UNSECTIONED ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id={group.id}
+                    aria-label="Ingredient section name"
+                    placeholder="e.g. Cookie dough"
+                    value={group.name}
+                    maxLength={MAX_INGREDIENT_SECTION_NAME}
+                    disabled={pending}
+                    className="h-11 min-w-40 flex-1"
+                    onChange={(event) => {
+                      const name = event.target.value;
+                      setError(null);
+                      setSections((current) => current.map((section) =>
+                        section.id === group.id ? { ...section, name } : section));
+                    }}
+                  />
+                  <Button type="button" variant="secondary" size="sm" disabled={pending}
+                    onClick={() => {
+                      const id = addIngredient(group.id);
+                      requestAnimationFrame(() => document.getElementById(id)?.focus());
+                    }}>
+                    Add ingredient here
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={pending}
+                    title="Move ingredients back to Unsectioned"
+                    onClick={() => removeSection(group.id)}>
+                    Remove section
+                  </Button>
+                </div>
+              ) : <p className="text-sm font-semibold">Unsectioned</p>,
+            };
+          }) : undefined}
           getText={(row) =>
             [row.quantityText, row.unit.toLowerCase(), row.displayText]
               .filter(Boolean)
@@ -622,9 +724,28 @@ export default function RecipeForm({
                   }
                 />
               </div>
+              {sections.length > 0 && (
+                <label className="mt-3 flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
+                  Move to section
+                  <select
+                    aria-label={`Move ingredient ${idx + 1} to section`}
+                    className="min-h-11 min-w-0 rounded-input border border-border bg-background px-2 text-foreground"
+                    value={row.sectionId}
+                    onChange={(event) => moveIngredientToSection(id, event.target.value)}
+                  >
+                    {groups.map((group, index) => (
+                      <option key={group.id} value={group.id}>{group.name.trim() || `Section ${index}`}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </>
           )}
         </SortableRecipeList>
+        <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={addSection}>
+          <Plus className="size-4" aria-hidden="true" />
+          Add section
+        </Button>
         </div>
       </section>
 
