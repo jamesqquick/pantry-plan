@@ -5,6 +5,7 @@ import { createAuth } from "@/lib/auth";
 import { isForbiddenCrossOriginRequest } from "@/lib/request-origin";
 import { DatabaseBudget, withDatabaseBudget } from "@/lib/database-timeout";
 import { databaseUnavailableResponse } from "@/lib/database-unavailable";
+import { publicRecipeSaveReturnPath } from "@/lib/recipes/public-recipe-save-intent";
 
 /**
  * Public routes — anything else requires auth.
@@ -87,7 +88,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
       // Already signed in? Don't show login/register — bounce to recipes.
       if (isAuthed && AUTH_ONLY_PATHS.has(pathname) && !context.url.searchParams.has("sig")) {
-        return context.redirect("/recipes");
+        return context.redirect(publicRecipeSaveReturnPath(context.url.searchParams.get("next")) ?? "/recipes");
       }
 
       // Protected area: anything not in the public list requires auth.

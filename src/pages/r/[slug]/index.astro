@@ -17,6 +17,7 @@ const slug = ["GET", "HEAD"].includes(Astro.request.method)
   ? await canReadPublicRecipe(Astro.params.slug, env.FLAGS)
   : null;
 // Keep a body on the 404 so Astro does not substitute the app's error page.
+const isSignedIn = Boolean(Astro.locals.session);
 if (!slug) return recipeReadNotFound({ page: true });
 const authUrl = new URL(env.AUTH_URL);
 const recipe = await getPublicRecipe(createDb(env.DB), env.RECIPE_PHOTOS, slug, [Astro.url, authUrl]);
@@ -79,7 +80,7 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
         instructions={recipe.instructions}
       >
         <Fragment slot="actions">
-          <SavePublicRecipe client:only="react" slug={slug} />
+          <SavePublicRecipe client:only="react" slug={slug} isSignedIn={isSignedIn} />
           {hasCookContent && (
             // Reserve the trigger's space before the client-only island mounts.
             <div class="flex min-h-11 min-w-28 sm:justify-end">
@@ -94,7 +95,7 @@ const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit },
           )}
         </Fragment>
       </RecipeDetail>
-      {!Astro.locals.session && <PublicRecipePromotion />}
+      {!isSignedIn && <PublicRecipePromotion />}
     </main>
   </div>
 </BaseLayout>

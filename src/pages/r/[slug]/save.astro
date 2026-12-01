@@ -1,0 +1,68 @@
+---
+import AuthLayout from "@/layouts/AuthLayout.astro";
+import { publicRecipeSaveReturnPath } from "@/lib/recipes/public-recipe-save-intent";
+import { recipeReadNotFound } from "@/lib/recipes/recipe-photo-read";
+
+export const prerender = false;
+
+const path = publicRecipeSaveReturnPath(Astro.url.pathname + Astro.url.search);
+if (!path) return recipeReadNotFound({ page: true });
+
+Astro.response.headers.set("Cache-Control", "no-store");
+Astro.response.headers.set("Referrer-Policy", "no-referrer");
+Astro.response.headers.set("X-Robots-Tag", "noindex");
+const slug = Astro.params.slug!;
+---
+
+<AuthLayout title="Save recipe | Quick Pantry" heading="Save to My Recipes">
+  <div data-save-slug={slug} class="space-y-4">
+    <div class="flex items-center gap-3 text-body text-muted-foreground">
+      <span id="save-spinner" aria-hidden="true" class="size-5 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin"></span>
+      <p id="save-status" role="status">Saving your recipe…</p>
+    </div>
+    <a href={`/r/${slug}`} class="inline-flex min-h-11 items-center text-sm font-semibold text-primary-on-card underline underline-offset-4">
+      Return to the shared recipe
+    </a>
+    <noscript><p class="text-body text-muted-foreground">JavaScript is required to finish saving automatically.</p></noscript>
+  </div>
+</AuthLayout>
+
+<script>
+  import { actions } from "astro:actions";
+  import { consumePublicRecipeSaveIntent, publicRecipeSavedToastKey } from "@/lib/recipes/public-recipe-save-intent";
+
+  async function resumeSave(slug: string) {
+    if (!consumePublicRecipeSaveIntent(window.location.pathname + window.location.search)) {
+      window.location.replace(`/r/${slug}`);
+      return;
+    }
+
+    const status = document.querySelector("#save-status")!;
+    const spinner = document.querySelector<HTMLElement>("#save-spinner")!;
+    const form = new FormData();
+    form.set("slug", slug);
+    try {
+      const result = await actions.recipes.savePublicRecipe(form);
+      if (result.error) {
+        status.textContent = result.error.message;
+        spinner.hidden = true;
+        return;
+      }
+      const { id, kind } = result.data;
+      if (kind === "saved") {
+        try {
+          sessionStorage.setItem(publicRecipeSavedToastKey(id), "true");
+        } catch {
+          // The destination still opens when browser storage is unavailable.
+        }
+      }
+      window.location.replace(`/recipes/${encodeURIComponent(id)}`);
+    } catch {
+      status.textContent = "Could not save this recipe. Please try again.";
+      spinner.hidden = true;
+    }
+  }
+
+  const slug = document.querySelector<HTMLElement>("[data-save-slug]")?.dataset.saveSlug;
+  if (slug) void resumeSave(slug);
+</script>

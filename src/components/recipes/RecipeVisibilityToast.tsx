@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
+import { publicRecipeSavedToastKey } from "@/lib/recipes/public-recipe-save-intent";
 
 export function recipeVisibilityToastKey(recipeId: string) {
   return `recipe-visibility-saved:${recipeId}`;
-}
-
-export function publicRecipeSavedToastKey(recipeId: string) {
-  return `public-recipe-saved:${recipeId}`;
 }
 
 export function RecipeVisibilityToast({ recipeId }: { recipeId: string }) {

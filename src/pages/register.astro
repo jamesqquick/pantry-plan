@@ -4,16 +4,18 @@ import { RegisterForm } from "@/components/auth/RegisterForm";
 import { env } from "cloudflare:workers";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { readSignedOAuthQuery } from "@/lib/oauth-query";
+import { publicRecipeSaveReturnPath } from "@/lib/recipes/public-recipe-save-intent";
 
 export const prerender = false;
 const query = readSignedOAuthQuery(Astro.url.search);
 const oauthQuery = query && await verifyOAuthQueryParams(query, env.AUTH_SECRET) ? query : undefined;
 const invalidOAuth = Astro.url.searchParams.has("sig") && !oauthQuery;
+const next = oauthQuery ? undefined : publicRecipeSaveReturnPath(Astro.url.searchParams.get("next"));
 Astro.response.headers.set("Cache-Control", "no-store");
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
 if (invalidOAuth) Astro.response.status = 400;
 ---
 
 <AuthLayout title="Create account" heading="Create your account" subheading="Start planning your pantry.">
-  {invalidOAuth ? <p role="alert">This connection request is invalid or expired. Restart the connection from ChatGPT.</p> : <RegisterForm client:load oauthQuery={oauthQuery} />}
+  {invalidOAuth ? <p role="alert">This connection request is invalid or expired. Restart the connection from ChatGPT.</p> : <RegisterForm client:load oauthQuery={oauthQuery} next={next} />}
 </AuthLayout>

@@ -206,6 +206,14 @@ describe("browser session middleware", () => {
     expect((await onRequest(normal.context, normal.next))?.headers.get("location")).toBe("/recipes");
     expect(normal.next).not.toHaveBeenCalled();
 
+    const recipeReturn = `/r/${"a".repeat(24)}/save?saveIntent=${crypto.randomUUID()}`;
+    const recipeAuth = request(`${path}?${new URLSearchParams({ next: recipeReturn })}`, { headers: { cookie } });
+    expect((await onRequest(recipeAuth.context, recipeAuth.next))?.headers.get("location")).toBe(recipeReturn);
+    expect(recipeAuth.next).not.toHaveBeenCalled();
+
+    const externalAuth = request(`${path}?next=${encodeURIComponent(`//evil.example${recipeReturn}`)}`, { headers: { cookie } });
+    expect((await onRequest(externalAuth.context, externalAuth.next))?.headers.get("location")).toBe("/recipes");
+
     const oauth = request(`${path}?sig=signed-oauth-query`, { headers: { cookie } });
     expect(await onRequest(oauth.context, oauth.next)).toBe(oauth.rendered);
     expect(oauth.context.locals.session).not.toBeNull();
