@@ -7,7 +7,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/dom";
-import { DragDropProvider, DragOverlay, useDroppable } from "@dnd-kit/react";
+import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 
@@ -16,23 +16,18 @@ import { cn } from "@/lib/utils";
 import type { RecipeEditorRow } from "./useRecipeEditorRows";
 
 type RowKind = "ingredient" | "step";
+const rowLabels = { ingredient: "Ingredient", section: "Section", step: "Step" };
 
 interface SortableRecipeListProps<T> {
   kind: RowKind;
   rows: RecipeEditorRow<T>[];
   disabled?: boolean;
   onAdd: () => string;
+  onAddSection?: () => string;
   onMove: (id: string, to: number) => void;
   onRemove: (id: string) => void;
   getText: (value: T) => string;
-  sections?: {
-    id: string;
-    label: string;
-    start: number;
-    end: number;
-    heading: ReactNode;
-  }[];
-  onDropInSection?: (rowId: string, sectionId: string) => void;
+  isSection?: (value: T) => boolean;
   children: (row: RecipeEditorRow<T>, index: number) => ReactNode;
 }
 
@@ -54,23 +49,13 @@ const accessibility = Accessibility.configure({
       if (!isSortable(source)) return;
       return `${source.data.label} picked up. Position ${source.initialIndex + 1} of ${source.data.count}.`;
     },
-    dragover({ operation: { source, target } }: DragOverEvent) {
+    dragover({ operation: { source } }: DragOverEvent) {
       if (!isSortable(source)) return;
-      if (source.data.hasSections) {
-        if (!target || target.id === source.id) return;
-        return `${source.data.label} over ${target.data.label}.`;
-      }
       return `${source.data.label}, position ${source.index + 1} of ${source.data.count}.`;
     },
-    dragend({ canceled, operation: { source, target } }: DragEndEvent) {
+    dragend({ canceled, operation: { source } }: DragEndEvent) {
       if (canceled) return "Reordering canceled. Order unchanged.";
       if (!isSortable(source)) return;
-      if (source.data.hasSections) {
-        if (!target || target.id === source.id) return "Order unchanged.";
-        return typeof target.data.sectionId === "string"
-          ? `${source.data.label} dropped in ${target.data.label}.`
-          : `${source.data.label} moved to ${target.data.label}'s position.`;
-      }
       return `${source.data.label} moved to position ${source.index + 1} of ${source.data.count}.`;
     },
   },
@@ -84,10 +69,11 @@ function SortableRecipeRow({
   index,
   count,
   kind,
+  number,
   text,
   disabled,
   dragging,
-  hasSections,
+  canRemove,
   onMove,
   onRemove,
   children,
@@ -95,24 +81,25 @@ function SortableRecipeRow({
   id: string;
   index: number;
   count: number;
-  kind: RowKind;
+  kind: RowKind | "section";
+  number: number;
   text: string;
   disabled: boolean;
   dragging: boolean;
-  hasSections: boolean;
+  canRemove: boolean;
   onMove: SortableRecipeListProps<unknown>["onMove"];
   onRemove: SortableRecipeListProps<unknown>["onRemove"];
   children: ReactNode;
 }) {
-  const label = `${kind === "ingredient" ? "Ingredient" : "Step"} ${index + 1}`;
+  const label = `${rowLabels[kind]} ${number}`;
   const data = useMemo(
-    () => ({ label, text: text.trim() || label, count, hasSections }),
-    [label, text, count, hasSections],
+    () => ({ label, text: text.trim() || label, count }),
+    [label, text, count],
   );
   const sortable = useSortable({
     id,
     index,
-    disabled: disabled || (!hasSections && count < 2),
+    disabled: disabled || count < 2,
     data,
     transition: { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
   });
@@ -123,17 +110,17 @@ function SortableRecipeRow({
       ref={ref}
       data-recipe-row={kind}
       className={cn(
-        "min-w-0 rounded-xl border border-border bg-card p-3 transition-[border-color,box-shadow] motion-reduce:transition-none sm:p-4",
+        "relative min-w-0 rounded-xl border border-border transition-[border-color,box-shadow] motion-reduce:transition-none",
+        kind === "section" ? "bg-muted/50 p-2" : "bg-card p-3 sm:p-4",
         isDragSource && "border-primary/50 bg-primary/5 ring-2 ring-primary/15",
-        hasSections && dragging && !isDragSource && sortable.isDropTarget && "border-primary",
       )}
     >
-      <div className="-mx-1 -mt-1 mb-2 flex items-center gap-1">
+      <div className={cn("flex items-center gap-1", kind === "section" ? "flex-wrap" : "-mx-1 -mt-1 mb-2")}>
         <button
           ref={handleRef}
           type="button"
-          disabled={disabled || (!hasSections && count < 2)}
-          aria-label={`Reorder ${kind} ${index + 1}`}
+          disabled={disabled || count < 2}
+          aria-label={`Reorder ${kind} ${number}`}
           title="Hold and drag to reorder"
           className={cn(
             controlClassName,
@@ -142,81 +129,65 @@ function SortableRecipeRow({
         >
           <GripVertical className="size-5" aria-hidden="true" />
         </button>
-        <span className="ml-1 min-w-0 flex-1 text-meta font-semibold text-muted-foreground">
-          {kind === "ingredient" ? (
-            <span className="sr-only">{label}</span>
-          ) : (
-            <>
-              <span className="sr-only sm:not-sr-only">Step{" "}</span>
-              <span className="inline-flex size-7 items-center justify-center rounded-full bg-secondary text-secondary-foreground sm:size-auto sm:bg-transparent sm:text-muted-foreground">
-                {index + 1}
-              </span>
-            </>
-          )}
-        </span>
-        <button
-          type="button"
-          aria-label={`Move ${kind} ${index + 1} up`}
-          title="Move up"
-          disabled={disabled || dragging || index === 0}
-          onClick={() => onMove(id, index - 1)}
-          className={cn(controlClassName, "mobile-action-control")}
-        >
-          <ArrowUp className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label={`Move ${kind} ${index + 1} down`}
-          title="Move down"
-          disabled={disabled || dragging || index === count - 1}
-          onClick={() => onMove(id, index + 1)}
-          className={cn(controlClassName, "mobile-action-control")}
-        >
-          <ArrowDown className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label={`Remove ${kind} ${index + 1}`}
-          title={`Remove ${kind}`}
-          disabled={disabled || dragging || count < 2}
-          onClick={() => onRemove(id)}
-          className={cn(
-            controlClassName,
-            "mobile-action-control mobile-action-control-destructive hover:bg-destructive/10 hover:text-destructive",
-          )}
-        >
-          <X className="size-4" aria-hidden="true" />
-        </button>
+        {kind === "section" ? (
+          <fieldset disabled={disabled || dragging} className="min-w-32 flex-1">
+            {children}
+          </fieldset>
+        ) : (
+          <span className="ml-1 min-w-0 flex-1 text-meta font-semibold text-muted-foreground">
+            {kind === "ingredient" ? (
+              <span className="sr-only">{label}</span>
+            ) : (
+              <>
+                <span className="sr-only sm:not-sr-only">Step{" "}</span>
+                <span className="inline-flex size-7 items-center justify-center rounded-full bg-secondary text-secondary-foreground sm:size-auto sm:bg-transparent sm:text-muted-foreground">
+                  {number}
+                </span>
+              </>
+            )}
+          </span>
+        )}
+        <div className="ml-auto flex gap-1">
+          <button
+            type="button"
+            aria-label={`Move ${kind} ${number} up`}
+            title="Move up"
+            disabled={disabled || dragging || index === 0}
+            onClick={() => onMove(id, index - 1)}
+            className={cn(controlClassName, "mobile-action-control")}
+          >
+            <ArrowUp className="size-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Move ${kind} ${number} down`}
+            title="Move down"
+            disabled={disabled || dragging || index === count - 1}
+            onClick={() => onMove(id, index + 1)}
+            className={cn(controlClassName, "mobile-action-control")}
+          >
+            <ArrowDown className="size-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Remove ${kind} ${number}`}
+            title={`Remove ${kind}`}
+            disabled={disabled || dragging || !canRemove}
+            onClick={() => onRemove(id)}
+            className={cn(
+              controlClassName,
+              "mobile-action-control mobile-action-control-destructive hover:bg-destructive/10 hover:text-destructive",
+            )}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      <fieldset disabled={disabled || dragging} className="min-w-0">
-        {children}
-      </fieldset>
-    </li>
-  );
-}
-
-function SectionDropTarget({
-  id,
-  label,
-  disabled,
-  children,
-}: {
-  id: string;
-  label: string;
-  disabled: boolean;
-  children: ReactNode;
-}) {
-  const data = useMemo(() => ({ sectionId: id, label }), [id, label]);
-  const { ref, isDropTarget } = useDroppable({ id, disabled, data });
-  return (
-    <li
-      ref={ref}
-      className={cn(
-        "rounded-xl border border-dashed border-border p-3",
-        isDropTarget && "border-primary bg-primary/10",
+      {kind !== "section" && (
+        <fieldset disabled={disabled || dragging} className="min-w-0">
+          {children}
+        </fieldset>
       )}
-    >
-      {children}
     </li>
   );
 }
@@ -226,30 +197,36 @@ export function SortableRecipeList<T>({
   rows,
   disabled = false,
   onAdd,
+  onAddSection,
   onMove,
   onRemove,
   getText,
-  sections,
-  onDropInSection,
+  isSection,
   children,
 }: SortableRecipeListProps<T>) {
   const [dragging, setDragging] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const List = kind === "step" ? "ol" : "ul";
+  let rowNumber = 0;
+  let sectionNumber = 0;
+  const items = rows.map((row) => isSection?.(row.value)
+    ? { row, kind: "section" as const, number: ++sectionNumber }
+    : { row, kind, number: ++rowNumber });
 
   function moveRow(id: string, to: number) {
     const from = rows.findIndex((row) => row.id === id);
     if (disabled || from < 0 || to < 0 || to >= rows.length || from === to) return;
+    const item = items[from]!;
     onMove(id, to);
     setAnnouncement("");
     requestAnimationFrame(() => {
       setAnnouncement(
-        `${kind === "ingredient" ? "Ingredient" : "Step"} ${from + 1} moved to position ${to + 1} of ${rows.length}.`,
+        `${rowLabels[item.kind]} ${item.number} moved to position ${to + 1} of ${rows.length}.`,
       );
     });
   }
 
-  function renderRow(row: RecipeEditorRow<T>, index: number) {
+  function renderRow({ row, kind, number }: (typeof items)[number], index: number) {
     return (
       <SortableRecipeRow
         key={row.id}
@@ -257,15 +234,35 @@ export function SortableRecipeList<T>({
         index={index}
         count={rows.length}
         kind={kind}
+        number={number}
         text={getText(row.value)}
         disabled={disabled}
         dragging={dragging}
-        hasSections={!!sections}
+        canRemove={kind === "section" || rowNumber > 1}
         onMove={moveRow}
         onRemove={onRemove}
       >
-        {children(row, index)}
+        {children(row, number - 1)}
       </SortableRecipeRow>
+    );
+  }
+
+  function renderAddButton(add: () => string, label: string) {
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={disabled || dragging}
+        className="min-h-11 w-full sm:w-auto"
+        onClick={() => {
+          const id = add();
+          requestAnimationFrame(() => document.getElementById(id)?.focus());
+        }}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+        {label}
+      </Button>
     );
   }
 
@@ -280,51 +277,28 @@ export function SortableRecipeList<T>({
         setDragging(true);
         setAnnouncement("");
       }}
-      // Keep headings in place; apply cross-section sorting when the drag ends.
-      onDragOver={sections ? (event) => event.preventDefault() : undefined}
       onDragEnd={(event) => {
         setDragging(false);
-        const { source, target } = event.operation;
+        const { source } = event.operation;
         if (disabled || event.canceled || !isSortable(source)) return;
-        const sectionId = target?.data.sectionId;
-        if (typeof sectionId === "string") {
-          onDropInSection?.(String(source.id), sectionId);
-          return;
-        }
-        const index = sections ? rows.findIndex((row) => row.id === target?.id) : source.index;
-        if (index >= 0) onMove(String(source.id), index);
+        if (source.index !== source.initialIndex) onMove(String(source.id), source.index);
       }}
     >
       <p className="text-meta leading-relaxed text-muted-foreground">
-        {sections
-          ? "Drag an ingredient onto a section heading to move it there, or use the arrows to reorder."
+        {sectionNumber > 0
+          ? "Drag rows or use the arrows. Ingredients belong to the section heading above them."
           : "Hold the grip to drag, or use the arrows to reorder."}
       </p>
       <List
         aria-label={kind === "ingredient" ? "Ingredients" : "Instructions"}
         className="space-y-3"
       >
-        {sections
-          ? sections.flatMap(({ id, label, start, end, heading }) => [
-              <SectionDropTarget key={id} id={id} label={label} disabled={disabled}>{heading}</SectionDropTarget>,
-              ...rows.slice(start, end).map((row, index) => renderRow(row, start + index)),
-            ])
-          : rows.map(renderRow)}
+        {items.map(renderRow)}
       </List>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={disabled || dragging}
-        className="min-h-11 w-full sm:w-auto"
-        onClick={() => {
-          const id = onAdd();
-          requestAnimationFrame(() => document.getElementById(id)?.focus());
-        }}
-      >
-        <Plus className="size-4" aria-hidden="true" />
-        Add {kind}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {renderAddButton(onAdd, `Add ${kind}`)}
+        {onAddSection && renderAddButton(onAddSection, "Add section")}
+      </div>
       <span
         role="status"
         aria-label={`${kind === "ingredient" ? "Ingredient" : "Step"} order`}

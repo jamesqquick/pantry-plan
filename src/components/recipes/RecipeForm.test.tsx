@@ -100,31 +100,78 @@ beforeEach(() => {
   });
 });
 
-it("groups reviewed ingredients, renames sections, and keeps ingredients when removing a section", async () => {
+it("assigns ingredients by list position as headers move, are renamed, and are removed", async () => {
   const user = userEvent.setup();
   renderForm("create", initial);
-  expect(screen.queryByRole("textbox", { name: "Ingredient section name" })).toBeNull();
 
   const addSection = screen.getByRole("button", { name: "Add section" });
   await user.click(addSection);
-  await user.click(addSection);
-  const [dough, filling] = screen.getAllByRole<HTMLInputElement>("textbox", { name: "Ingredient section name" });
-  await user.type(dough!, "Cookie dough");
-  await user.type(filling!, "Filling");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Move ingredient 1 to section" }), dough!.id);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Move ingredient 1 to section" }), filling!.id);
-  await user.clear(filling!);
-  await user.type(filling!, "Ganache");
-  await user.click(screen.getAllByRole("button", { name: "Remove section" })[0]!);
-  await user.click(screen.getByRole("button", { name: "Create recipe" }));
+  const dough = screen.getByRole("textbox", { name: "Section 1 name" });
+  await waitFor(() => expect(document.activeElement).toBe(dough));
+  await user.type(dough, "Cookie dough");
+  await user.click(screen.getByRole("button", { name: "Move section 1 up" }));
+  await user.click(screen.getByRole("button", { name: "Move section 1 up" }));
 
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({
-    ingredientsStructured: [
-      expect.objectContaining({ displayText: "Flour", sortOrder: 0 }),
-      expect.objectContaining({ displayText: "Eggs", sectionName: "Ganache", sortOrder: 1 }),
+  await user.click(addSection);
+  const filling = screen.getByRole("textbox", { name: "Section 2 name" });
+  await user.click(screen.getByRole("button", { name: "Move ingredient 2 down" }));
+  expect(screen.queryByRole("button", { name: /Options for ingredient/i })).toBeNull();
+  const save = screen.getByRole("button", { name: "Create recipe" });
+  await user.click(save);
+  expect(screen.getByText("Name each section that has ingredients.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(filling));
+
+  await user.type(filling, "cookie dough");
+  await user.click(save);
+  expect(screen.getByText("Use a different name for each ingredient section.")).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+
+  await user.clear(filling);
+  await user.type(filling, " Ganache ");
+  await user.click(save);
+  expect(create.mock.calls[0]![0].ingredientsStructured).toMatchObject([
+    { displayText: "Flour", sectionName: "Cookie dough", sortOrder: 0 },
+    { displayText: "Eggs", sectionName: "Ganache", sortOrder: 1 },
+  ]);
+
+  await user.click(screen.getByRole("button", { name: "Remove section 2" }));
+  await user.click(save);
+  expect(create.mock.calls[1]![0].ingredientsStructured).toMatchObject([
+    { displayText: "Flour", sectionName: "Cookie dough", sortOrder: 0 },
+    { displayText: "Eggs", sectionName: "Cookie dough", sortOrder: 1 },
+  ]);
+});
+
+it("inserts the first header before the blank ingredient in a new recipe", async () => {
+  const user = userEvent.setup();
+  renderForm("create", { ...validInitial, ingredients: [] });
+  await user.click(screen.getByRole("button", { name: "Add section" }));
+  const rows = within(screen.getByRole("list", { name: "Ingredients" })).getAllByRole("listitem");
+  expect(within(rows[0]!).getByRole("textbox", { name: "Section 1 name" })).toBeTruthy();
+  expect(within(rows[1]!).getByRole("textbox", { name: "Ingredient 1 name" })).toBeTruthy();
+});
+
+it("loads saved headers and keeps ingredients in place when deleting the first header", async () => {
+  const user = userEvent.setup();
+  renderForm("edit", {
+    ...initial,
+    ingredients: [
+      { ...initial.ingredients[0]!, sectionName: "Dough" },
+      { ...initial.ingredients[1]!, sectionName: "Filling" },
     ],
-  }));
-  expect(create.mock.calls[0]![0].ingredientsStructured[0]).not.toHaveProperty("sectionName");
+  });
+  await user.click(screen.getByRole("button", { name: "Ingredients, 2 ingredients" }));
+  expect(screen.getByRole("textbox", { name: "Section 1 name" })).toHaveProperty("value", "Dough");
+  await user.click(screen.getByRole("button", { name: "Remove section 1" }));
+  await user.click(screen.getByRole("button", { name: "Add section" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const saved = update.mock.calls[0]![0].ingredientsStructured;
+  expect(saved).toMatchObject([
+    { displayText: "Flour", sortOrder: 0 },
+    { displayText: "Eggs", sectionName: "Filling", sortOrder: 1 },
+  ]);
+  expect(saved[0]).not.toHaveProperty("sectionName");
 });
 
 it("publishes the draft only when Save changes succeeds", async () => {
