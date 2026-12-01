@@ -259,6 +259,10 @@ describe("SortableRecipeList", () => {
     const save = vi.fn();
     render(<TestEditor initial={["Flour", "Dough", "Eggs"]} isSection={(value) => value === "Dough"} onSave={save} />);
     const handle = screen.getByRole("button", { name: "Reorder section 1" });
+    const [flourRow, sectionRow, eggsRow] = screen.getAllByRole("listitem");
+    expect(flourRow!.classList.contains("ms-2")).toBe(false);
+    expect(sectionRow!.classList.contains("ms-2")).toBe(false);
+    expect(eggsRow!.classList.contains("ms-2")).toBe(true);
     handle.focus();
 
     await user.keyboard("[Space]");
@@ -270,6 +274,7 @@ describe("SortableRecipeList", () => {
     await user.click(screen.getByRole("button", { name: "Save order" }));
 
     expect(save).toHaveBeenCalledWith(["Dough", "Flour", "Eggs"]);
+    expect(flourRow!.classList.contains("ms-2")).toBe(true);
   });
 
   it("keeps editing and removal attached to a row after it moves", async () => {

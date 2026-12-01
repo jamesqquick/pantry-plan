@@ -74,6 +74,7 @@ function SortableRecipeRow({
   disabled,
   dragging,
   canRemove,
+  nested,
   onMove,
   onRemove,
   children,
@@ -87,6 +88,7 @@ function SortableRecipeRow({
   disabled: boolean;
   dragging: boolean;
   canRemove: boolean;
+  nested: boolean;
   onMove: SortableRecipeListProps<unknown>["onMove"];
   onRemove: SortableRecipeListProps<unknown>["onRemove"];
   children: ReactNode;
@@ -112,6 +114,7 @@ function SortableRecipeRow({
       className={cn(
         "relative min-w-0 rounded-xl border border-border transition-[border-color,box-shadow] motion-reduce:transition-none",
         kind === "section" ? "bg-muted/50 p-2" : "bg-card p-3 sm:p-4",
+        nested && "ms-2 sm:ms-4",
         isDragSource && "border-primary/50 bg-primary/5 ring-2 ring-primary/15",
       )}
     >
@@ -212,6 +215,7 @@ export function SortableRecipeList<T>({
   const items = rows.map((row) => isSection?.(row.value)
     ? { row, kind: "section" as const, number: ++sectionNumber }
     : { row, kind, number: ++rowNumber });
+  const firstSectionIndex = items.findIndex((item) => item.kind === "section");
 
   function moveRow(id: string, to: number) {
     const from = rows.findIndex((row) => row.id === id);
@@ -239,6 +243,7 @@ export function SortableRecipeList<T>({
         disabled={disabled}
         dragging={dragging}
         canRemove={kind === "section" || rowNumber > 1}
+        nested={kind === "ingredient" && firstSectionIndex >= 0 && index > firstSectionIndex}
         onMove={moveRow}
         onRemove={onRemove}
       >
