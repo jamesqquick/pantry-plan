@@ -260,7 +260,7 @@ describe("public recipe page", () => {
       ]],
       ingredients: [1, [
         [0, { id: [0, "0"], displayText: [0, "broth"], quantity: [0, 0.5], unit: [0, "CUP"] }],
-        [0, { id: [0, "1"], displayText: [0, "<img src=x onerror=alert(1)> onions"], quantity: [0, 2], unit: [0, "COUNT"] }],
+        [0, { id: [0, "1"], displayText: [0, "<img src=x onerror=alert(1)> onions"], quantity: [0, 2], unit: [0, "COUNT"], sectionName: [0, "Toppings"] }],
       ]],
       instructions: [1, [[0, "Simmer for 20 minutes."], [0, "Serve <svg onload=alert(1)> warm."]]],
     });

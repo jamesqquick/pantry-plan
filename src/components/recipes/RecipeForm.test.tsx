@@ -3,11 +3,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { asc } from "drizzle-orm";
 import type { DatabaseSync } from "node:sqlite";
 
 import { recipeIngredient } from "@/db";
+import { createRecipeToolSchema } from "@/features/mcp/mcp.schemas";
 import { createTestDb } from "@/test/d1";
 import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
+import { createMcpRecipe } from "@/lib/mcp/create-recipe";
 import { formatQuantityForInput } from "@/lib/quantity/quantity";
 import RecipeForm, { type RecipeFormInitial, type RecipeFormMode } from "./RecipeForm";
 
@@ -121,9 +124,9 @@ it("assigns ingredients by list position as headers move, are renamed, and are r
   expect(screen.getByText("Name each section that has ingredients.")).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(filling));
 
-  await user.type(filling, "cookie dough");
+  await user.type(filling, "Cookie dough");
   await user.click(save);
-  expect(screen.getByText("Use a different name for each ingredient section.")).toBeTruthy();
+  expect(screen.getByText("Give adjacent sections different names.")).toBeTruthy();
   expect(create).not.toHaveBeenCalled();
 
   await user.clear(filling);
@@ -172,6 +175,40 @@ it("loads saved headers and keeps ingredients in place when deleting the first h
     { displayText: "Eggs", sectionName: "Filling", sortOrder: 1 },
   ]);
   expect(saved[0]).not.toHaveProperty("sectionName");
+});
+
+it("preserves repeated and case-distinct MCP sections when saving a title edit", async () => {
+  const test = createTestDb();
+  sqlite = test.sqlite;
+  sqlite.exec(`INSERT INTO user (id, name, email, createdAt, updatedAt)
+    VALUES ('cook', 'Cook', 'cook@example.test', 1, 1)`);
+  const input = createRecipeToolSchema.parse({
+    title: "Layer cake",
+    ingredients: [
+      { displayText: "salt" },
+      { displayText: "flour", sectionName: "Dough" },
+      { displayText: "butter", sectionName: "dough" },
+      { displayText: "eggs", sectionName: "Dough" },
+    ].map((row) => ({ ...row, quantity: 1, unit: "COUNT" })),
+    instructions: ["Mix."],
+  });
+  const { recipeId } = await createMcpRecipe(test.db, "cook", input);
+  const rows = await test.db.select().from(recipeIngredient).orderBy(asc(recipeIngredient.sortOrder));
+  renderForm("edit", {
+    ...validInitial,
+    id: recipeId,
+    title: input.title,
+    ingredients: rows.map((row) => ({ ...row, unit: row.unit ?? "", quantityText: formatQuantityForInput(row.quantity) })),
+  });
+
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Title"), " with butter");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(update).toHaveBeenCalledOnce();
+  expect(update.mock.calls[0]![0].ingredientsStructured.map(
+    ({ displayText, sectionName }: { displayText: string; sectionName?: string }) => [displayText, sectionName],
+  )).toEqual(input.ingredients.map(({ displayText, sectionName }) => [displayText, sectionName]));
 });
 
 it("publishes the draft only when Save changes succeeds", async () => {

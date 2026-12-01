@@ -95,6 +95,16 @@ describe("MCP tool schemas", () => {
     }).ingredients).toEqual(ingredients);
   });
 
+  it("keeps unsectioned ingredients before the first header in create and edit", () => {
+    const loose = { quantity: 1, unit: "TSP", displayText: "salt" };
+    const grouped = { quantity: 1, unit: "CUP", displayText: "flour", sectionName: "Dough" };
+    for (const ingredients of [[loose, grouped], [grouped, loose]]) {
+      const valid = ingredients[0] === loose;
+      expect(createRecipeToolSchema.safeParse({ title: "Bread", ingredients, instructions: ["Mix."] }).success).toBe(valid);
+      expect(editRecipeToolSchema.safeParse({ recipeId: "recipe-1", ingredients }).success).toBe(valid);
+    }
+  });
+
   it("requires measurements in recipe output", () => {
     const recipeOutput = {
       id: "recipe-1",

@@ -204,7 +204,7 @@ export function RecipeCookMode({
               <p className="mt-4 text-muted-foreground">No ingredients listed.</p>
             ) : (
               groupIngredients(ingredientOptions).map(({ name, rows }) => (
-                <div key={name ?? ""} className="mt-4">
+                <div key={rows[0]!.amounts[scaleIndex]!.id} className="mt-4">
                   {name && <h3 className="break-words font-semibold">{name}</h3>}
                   <ul className="divide-y divide-divider">
                     {rows.map(({ amounts, texts, mayNeedReview }) => {

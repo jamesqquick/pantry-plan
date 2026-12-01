@@ -9,7 +9,11 @@ import {
   recipeIdSchema,
   duplicateRecipeSchema,
 } from "@/features/recipes/recipes.schemas";
-import { setRecipeIngredientsSchema } from "@/features/recipes/recipe-ingredients.schemas";
+import {
+  ingredientSectionOrderMessage,
+  ingredientsInSortOrderHaveLeadingUnsectioned,
+  setRecipeIngredientsSchema,
+} from "@/features/recipes/recipe-ingredients.schemas";
 import {
   IngredientMeasurementValidationError,
   validateIngredientMeasurements,
@@ -74,6 +78,7 @@ type ResolvedRecipeIngredientInput = Omit<
 const recipeCreateInputSchema = recipeCreateSchema.extend({
   ingredientsStructured: z
     .array(recipeEditorIngredientSchema)
+    .refine(ingredientsInSortOrderHaveLeadingUnsectioned, ingredientSectionOrderMessage)
     .optional()
     .default([]),
 }).refine(recipeTagCountWithinLimit, { path: ["newTagNames"], message: "A recipe can have up to 50 tags." });
@@ -82,7 +87,8 @@ const recipeUpdateInputSchema = recipeUpdateSchema.extend({
   // Omitted tags must not inherit the create schema's empty-array default.
   tagIds: recipeCreateSchema.shape.tagIds.unwrap(),
   newTagNames: recipeCreateSchema.shape.newTagNames,
-  ingredientsStructured: z.array(recipeEditorIngredientSchema).optional(),
+  ingredientsStructured: z.array(recipeEditorIngredientSchema)
+    .refine(ingredientsInSortOrderHaveLeadingUnsectioned, ingredientSectionOrderMessage).optional(),
 }).refine(recipeTagCountWithinLimit, { path: ["newTagNames"], message: "A recipe can have up to 50 tags." });
 
 /**

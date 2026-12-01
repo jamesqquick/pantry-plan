@@ -33,11 +33,9 @@ const previewImageUrl = new URL(recipe.photoPath ?? "/icons/recipe-share.png", a
 
 const timing = getRecipeTiming(recipe);
 const hasCookContent = recipe.ingredients.length > 0 || recipe.instructions.length > 0;
-const cookIngredients = recipe.ingredients.map(({ displayText, quantity, unit }, index) => ({
+const cookIngredients = recipe.ingredients.map((ingredient, index) => ({
+  ...ingredient,
   id: String(index),
-  displayText,
-  quantity,
-  unit,
 }));
 ---
 

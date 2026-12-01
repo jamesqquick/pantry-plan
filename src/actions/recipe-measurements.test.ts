@@ -156,17 +156,17 @@ describe("recipe measurement actions", () => {
       title: "Soup",
       instructions: ["Season."],
       ingredientsStructured: [
-        { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: " Garnish ", sortOrder: 0 },
-        { quantity: 0, unit: "PINCH", displayText: "pepper", sortOrder: 1 },
-        { quantity: 3, unit: "COUNT", displayText: "eggs", sortOrder: 2 },
+        { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: " Garnish ", sortOrder: 2 },
+        { quantity: 0, unit: "PINCH", displayText: "pepper", sortOrder: 0 },
+        { quantity: 3, unit: "COUNT", displayText: "eggs", sortOrder: 1 },
       ],
     });
 
     expect(result.error).toBeUndefined();
     expect(await test.db.select().from(recipeIngredient).orderBy(recipeIngredient.sortOrder)).toMatchObject([
-      { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: "Garnish" },
       { ingredientId: null, quantity: 0, unit: "PINCH", displayText: "pepper", sectionName: null },
       { ingredientId: null, quantity: 3, unit: "COUNT", displayText: "eggs" },
+      { ingredientId: "salt", quantity: 1 / 3, unit: "TSP", displayText: "salt to taste", rawText: "  Salt to taste  ", sectionName: "Garnish" },
     ]);
   });
 

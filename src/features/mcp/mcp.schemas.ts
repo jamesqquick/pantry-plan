@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { INGREDIENT_UNITS } from "@/db/schema/enums";
 import { requiredIngredientMeasurementsSchema } from "@/features/recipes/ingredient-measurements";
-import { ingredientSectionNameSchema } from "@/features/recipes/recipe-ingredients.schemas";
+import {
+  ingredientSectionNameSchema,
+  ingredientSectionOrderMessage,
+  unsectionedIngredientsComeFirst,
+} from "@/features/recipes/recipe-ingredients.schemas";
 import { optionalHttpUrlSchema } from "@/lib/url";
 
 const validDateStringSchema = z
@@ -49,7 +53,9 @@ const recipeToolFields = {
   prepTimeMinutes: z.number().int().min(0).optional(),
   cookTimeMinutes: z.number().int().min(0).optional(),
   totalTimeMinutes: z.number().int().min(0).optional(),
-  ingredients: z.array(mcpRecipeIngredientSchema).min(1).max(200),
+  ingredients: z.array(mcpRecipeIngredientSchema).min(1).max(200)
+    .refine(unsectionedIngredientsComeFirst, ingredientSectionOrderMessage)
+    .describe("Ingredients in recipe order. Put any ingredients without a section before the first section."),
   instructions: z.array(z.string().trim().min(1).max(5_000)).min(1).max(200),
   notes: z.string().max(20_000).optional(),
   tags: z.array(z.string().trim().min(1).max(100)).max(100).optional().describe(

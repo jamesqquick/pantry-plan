@@ -46,9 +46,11 @@ type IngredientEditorItem =
   | { kind: "section"; name: string };
 
 function initialIngredientItems(rows: RecipeIngredientDraft[], persisted: boolean): IngredientEditorItem[] {
-  const groups = groupIngredients(rows);
-  // Older recipes may store the same section in several places or have loose ingredients at the end.
-  groups.sort((a, b) => Number(!b.name) - Number(!a.name));
+  // Bring loose ingredients from older drafts above the first header.
+  const groups = groupIngredients([
+    ...rows.filter((row) => !row.sectionName),
+    ...rows.filter((row) => row.sectionName),
+  ]);
   return groups.flatMap(({ name, rows }) => {
     const items: IngredientEditorItem[] = rows.map((row) => ({ ...row, kind: "ingredient", persisted }));
     return name ? [{ kind: "section", name }, ...items] : items;
@@ -212,8 +214,8 @@ export default function RecipeForm({
     const cleanIngredients: Array<
       RecipeIngredientItemInput & { createIngredientName?: string }
     > = [];
-    const savedSectionNames = new Map<string, string>();
     let section: { id: string; name: string } | undefined;
+    let previousSection: typeof section;
     let ingredientNumber = 0;
     for (const { id, value: row } of ingredients.rows) {
       if (row.kind === "section") {
@@ -254,17 +256,15 @@ export default function RecipeForm({
       }
 
       if (section) {
-        const key = section.name.toLowerCase();
-        const existingSectionId = savedSectionNames.get(key);
-        if (!section.name || (existingSectionId !== undefined && existingSectionId !== section.id)) {
+        if (!section.name || (previousSection?.name === section.name && previousSection.id !== section.id)) {
           const fieldId = section.id;
-          setError(section.name ? "Use a different name for each ingredient section." : "Name each section that has ingredients.");
+          setError(section.name ? "Give adjacent sections different names." : "Name each section that has ingredients.");
           setInvalidFieldId(fieldId);
           setIngredientsOpen(true);
           requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
           return;
         }
-        savedSectionNames.set(key, section.id);
+        previousSection = section;
       }
       cleanIngredients.push({
         sortOrder: cleanIngredients.length,
