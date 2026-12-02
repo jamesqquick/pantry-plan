@@ -86,7 +86,7 @@
   --primary-icon-fg: var(--tomato-dark);
   --header-logo: var(--tomato);
   --primary-on-card: oklch(50% 0.18 35);
-  /* Hard bottom edge under .btn-primary (the "pressable" look) */
+  /* Hard bottom edge for the primary button. */
   --primary-shadow: var(--tomato-dark);
 
   /* Brand surfaces */
@@ -333,81 +333,6 @@
   }
 }
 
-.btn-primary,
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  cursor: pointer;
-  min-height: 2.5rem;
-  padding: 0.5rem 1.15rem;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  font-weight: 600;
-  border-radius: 999px;
-  transition:
-    transform 150ms var(--ease-brand),
-    box-shadow 150ms var(--ease-brand),
-    background-color 150ms ease-out;
-}
-.btn-primary:disabled,
-.btn-secondary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-.btn-primary:focus-visible,
-.btn-secondary:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 3px;
-}
-
-/* Tomato pill sitting on a hard darker edge; pressing pushes it down. */
-.btn-primary {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border: 1.5px solid var(--primary);
-  box-shadow: 0 4px 0 var(--primary-shadow);
-}
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 5px 0 var(--primary-shadow);
-}
-.btn-primary:active:not(:disabled) {
-  transform: translateY(4px);
-  box-shadow: 0 0 0 var(--primary-shadow);
-}
-
-/* Paper pill with an ink outline and the same press behaviour. */
-.btn-secondary {
-  background: var(--background);
-  color: var(--foreground);
-  border: 1.5px solid var(--outline-strong);
-  box-shadow: 0 3px 0 var(--outline-strong);
-}
-.btn-secondary:hover:not(:disabled) {
-  background: var(--accent);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 var(--outline-strong);
-}
-.btn-secondary:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 0 0 var(--outline-strong);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn-primary,
-  .btn-secondary {
-    transition: background-color 150ms ease-out;
-  }
-  .btn-primary:hover:not(:disabled),
-  .btn-primary:active:not(:disabled),
-  .btn-secondary:hover:not(:disabled),
-  .btn-secondary:active:not(:disabled) {
-    transform: none;
-  }
-}
-
 /* ==========================================================================
    Page band — butter header strip under the app header (PageHeader).
    Bleeds to the viewport edges from inside <main> while keeping its content
@@ -483,11 +408,13 @@
   top: 0.75rem;
 }
 
-/* Focus ring for nav links (not covered by btn-primary/btn-secondary) */
-a:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-radius: 4px;
+@layer base {
+  /* Links without their own focus styles still show a keyboard outline. */
+  a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 /* ==========================================================================

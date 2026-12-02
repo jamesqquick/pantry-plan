@@ -1,5 +1,6 @@
 ---
 import PageHeader from "@/components/ui/PageHeader.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
 import { env } from "cloudflare:workers";
 import { asc, eq } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
@@ -66,7 +67,7 @@ const recipeOptions = recipes.map((item) => ({
         <p class="text-body text-muted-foreground">
           You need at least one recipe before creating an order.
         </p>
-        <a href="/recipes/new" class="btn-primary mt-4 inline-flex">
+        <a href="/recipes/new" class={buttonClasses({ className: "mt-4" })}>
           Create a recipe
         </a>
       </div>

@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
 
 // Prerender the 404 so it's served quickly and works even without auth.
 export const prerender = true;
@@ -15,16 +16,16 @@ export const prerender = true;
       <p class="text-lg text-muted-foreground">
         The page you're looking for isn't on the menu.
       </p>
-      <div class="flex items-center justify-center gap-3">
+      <div class="flex flex-wrap items-center justify-center gap-3">
         <a
           href="/recipes"
-          class="btn-primary px-5 py-2.5"
+          class={buttonClasses({ className: "px-5 py-2.5" })}
         >
           Back to recipes
         </a>
         <a
           href="/"
-          class="btn-secondary px-5 py-2.5"
+          class={buttonClasses({ variant: "secondary", className: "px-5 py-2.5" })}
         >
           Go home
         </a>

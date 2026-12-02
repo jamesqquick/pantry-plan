@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { actions } from "astro:actions";
+import { Button } from "@/components/ui/Button";
 import {
   Dialog,
   DialogContent,
@@ -301,11 +302,11 @@ export function AddOrEditMealModal({
 
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex flex-col gap-2 sm:flex-row sm:gap-2">
-              <button
+              <Button
                 type="submit"
                 disabled={!recipeId.trim() || pending}
                 aria-busy={pending}
-                className="btn-primary min-h-11"
+                className="min-h-11"
               >
                 {pending
                   ? mode === "add"
@@ -314,15 +315,16 @@ export function AddOrEditMealModal({
                   : mode === "add"
                     ? "Add meal"
                     : "Save"}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
                 type="button"
                 onClick={onClose}
                 disabled={anyPending}
-                className="btn-secondary min-h-11"
+                className="min-h-11"
               >
                 Cancel
-              </button>
+              </Button>
             </div>
             {mode === "edit" && initialMeal && (
               <button

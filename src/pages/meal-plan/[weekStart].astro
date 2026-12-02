@@ -1,5 +1,6 @@
 ---
 import PageHeader from "@/components/ui/PageHeader.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
 import { env } from "cloudflare:workers";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
@@ -235,7 +236,7 @@ const addRecipeId = Astro.url.searchParams.get("addRecipe") ?? undefined;
       <nav slot="actions" class="flex items-center gap-2" aria-label="Week navigation">
         <a
           href={`/meal-plan/${prevWeekStart}`}
-          class="btn-secondary gap-1.5"
+          class={buttonClasses({ variant: "secondary", className: "gap-1.5" })}
           aria-label="Previous week"
         >
           {/* Lucide ChevronLeft */}
@@ -256,7 +257,7 @@ const addRecipeId = Astro.url.searchParams.get("addRecipe") ?? undefined;
         </a>
         <a
           href={`/meal-plan/${nextWeekStart}`}
-          class="btn-secondary gap-1.5"
+          class={buttonClasses({ variant: "secondary", className: "gap-1.5" })}
           aria-label="Next week"
         >
           <span class="hidden sm:inline">Next</span>
