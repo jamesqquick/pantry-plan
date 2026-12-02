@@ -734,7 +734,7 @@ it("maps an existing recipe line inline without changing its text, quantity, or 
   expect(document.activeElement).toBe(mapper);
   await user.keyboard("{ArrowDown}");
   await screen.findByRole("option", { name: /Flour.*global/i });
-  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.getAllByRole("option")).toHaveLength(3);
   await user.keyboard("{Enter}");
   expect(mapper).toHaveProperty("value", "flour");
   expect(mapper.getAttribute("aria-expanded")).toBe("true");
@@ -778,7 +778,8 @@ it("ignores a late catalog search response after the query changes", async () =>
 
   await act(async () => olderSearch.resolve({ data: [], error: undefined }));
   expect(screen.getByRole("option", { name: /Flour.*global/i })).toBeTruthy();
-  expect(screen.queryByRole("option", { name: /Add .* to catalog/i })).toBeNull();
+  expect(screen.getByRole("option", { name: /Create my own "flour"/i })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: /Create my own "salt"/i })).toBeNull();
 });
 
 it("ignores only the blank added row and preserves explicit zero, count, and decimal measurements", async () => {
@@ -930,7 +931,7 @@ it("stages a new catalog ingredient while preserving the editable recipe line", 
 
   const mapper = within(row).getByRole("combobox", { name: "Catalog ingredient" });
   await user.type(mapper, "Wild fennel");
-  await user.click(await screen.findByRole("option", { name: /Add .*Wild fennel.*catalog/i }));
+  await user.click(await screen.findByRole("option", { name: /Create my own "Wild fennel"/i }));
 
   expect(within(row).getByRole("textbox", { name: "Ingredient 1 name" })).toHaveProperty("value", "wild fennel");
   expect(within(row).getByText("New")).toBeTruthy();
@@ -945,8 +946,43 @@ it("stages a new catalog ingredient while preserving the editable recipe line", 
     unit: "CUP",
     ingredientId: "",
     createIngredientName: "Wild fennel",
+    createPersonalIngredient: true,
     sortOrder: 0,
   }]);
+});
+
+it("offers keyboard creation alongside global matches and reuses the choice when a personal match exists", async () => {
+  const user = userEvent.setup();
+  const globalMatches = [
+    { id: "cocoa", name: "cocoa powder", normalizedName: "cocoa powder", source: "global" },
+    { id: "dutch-cocoa", name: "dutch cocoa powder", normalizedName: "dutch cocoa powder", source: "global" },
+  ];
+  searchForPicker.mockResolvedValueOnce({ data: globalMatches, error: undefined });
+  searchForPicker.mockResolvedValueOnce({
+    data: [
+      { id: "my-cocoa", name: "Cocoa Powder", normalizedName: "cocoa powder", source: "custom" },
+      ...globalMatches,
+    ],
+    error: undefined,
+  });
+  renderForm();
+  const mapper = screen.getByRole("combobox", { name: "Catalog ingredient" });
+
+  await user.type(mapper, "Cocoa Powder");
+  const createOption = await screen.findByRole("option", { name: /Create my own "Cocoa Powder"/ });
+  expect(screen.getAllByText("Global")).toHaveLength(2);
+  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+  expect(mapper.getAttribute("aria-activedescendant")).toBe(createOption.id);
+  await user.keyboard("{Enter}");
+  expect(mapper).toHaveProperty("value", "Cocoa Powder");
+  expect(screen.getByText("New")).toBeTruthy();
+
+  await user.click(mapper);
+  await user.type(mapper, "COCOA  POWDER");
+  const personalMatch = await screen.findByRole("option", { name: /Cocoa Powder.*Yours/ });
+  expect(screen.queryByRole("option", { name: /Create my own/ })).toBeNull();
+  await user.click(personalMatch);
+  expect(screen.queryByText("New")).toBeNull();
 });
 
 it("explains how catalog ingredient mapping works", async () => {
