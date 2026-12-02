@@ -39,6 +39,7 @@ export type RecipeIngredientDraft = {
   ingredientId: string | null;
   ingredientName?: string | null;
   createIngredientName?: string | null;
+  createPersonalIngredient?: boolean;
 };
 
 type IngredientEditorItem =
@@ -241,7 +242,7 @@ export default function RecipeForm({
       .map(({ value }) => value.trim())
       .filter(Boolean);
     const cleanIngredients: Array<
-      RecipeIngredientItemInput & { createIngredientName?: string }
+      RecipeIngredientItemInput & { createIngredientName?: string; createPersonalIngredient?: boolean }
     > = [];
     let section: { id: string; name: string } | undefined;
     let previousSection: typeof section;
@@ -302,7 +303,10 @@ export default function RecipeForm({
         rawText: row.rawText,
         ingredientId: row.createIngredientName ? "" : row.ingredientId ?? "",
         ...(row.createIngredientName
-          ? { createIngredientName: row.createIngredientName }
+          ? {
+              createIngredientName: row.createIngredientName,
+              ...(row.createPersonalIngredient ? { createPersonalIngredient: true } : {}),
+            }
           : {}),
         ...measurements.data,
       });
@@ -744,6 +748,7 @@ export default function RecipeForm({
                       ingredientId,
                       ingredientName: name,
                       createIngredientName: null,
+                      createPersonalIngredient: false,
                     })
                   }
                   onCreate={(name) =>
@@ -751,6 +756,7 @@ export default function RecipeForm({
                       ingredientId: null,
                       ingredientName: name,
                       createIngredientName: name,
+                      createPersonalIngredient: true,
                     })
                   }
                   onClear={() =>
@@ -758,6 +764,7 @@ export default function RecipeForm({
                       ingredientId: null,
                       ingredientName: null,
                       createIngredientName: null,
+                      createPersonalIngredient: false,
                     })
                   }
                 />

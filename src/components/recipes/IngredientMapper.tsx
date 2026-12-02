@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { actions } from "astro:actions";
-import { ChevronDown, Info } from "lucide-react";
+import { ChevronDown, Info, Plus } from "lucide-react";
+import type { PickerIngredient } from "@/actions/ingredients";
+import { normalizeIngredientName } from "@/lib/ingredients/normalize";
 import { Input } from "@/components/ui/Input";
 import {
   Tooltip,
@@ -9,11 +11,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/Tooltip";
 
-type PickerResult = {
-  id: string;
-  name: string;
-  source: "global" | "custom";
-};
+type PickerResult = PickerIngredient & { normalizedName: string };
 
 interface Props {
   ingredientId: string | null;
@@ -58,12 +56,15 @@ export function IngredientMapper({
   const showSearchHint = open && trimmedQuery.length === 0;
   const searchComplete = completedQuery === trimmedQuery;
   const visibleResults = searchComplete ? results : [];
+  const normalizedQuery = normalizeIngredientName(trimmedQuery);
   const canCreate =
-    searchComplete && trimmedQuery.length > 0 && results.length === 0 && !searchError;
+    searchComplete && !searchError && normalizedQuery !== "" &&
+    !visibleResults.some((item) => item.source === "custom" && item.normalizedName === normalizedQuery);
+  const createIndex = visibleResults.length;
   const optionCount = visibleResults.length + (canCreate ? 1 : 0);
   const activeOption =
     highlightedIndex >= 0 && highlightedIndex < optionCount
-      ? `${listboxId}-option-${canCreate && highlightedIndex === results.length ? "create" : visibleResults[highlightedIndex]?.id}`
+      ? `${listboxId}-option-${highlightedIndex === createIndex ? "create" : visibleResults[highlightedIndex]?.id}`
       : undefined;
 
   useEffect(() => {
@@ -171,7 +172,10 @@ export function IngredientMapper({
         setOpen(true);
         return;
       }
-      if (canCreate && highlightedIndex === results.length) selectCreate();
+      if (canCreate && highlightedIndex === createIndex) {
+        selectCreate();
+        return;
+      }
       const result = visibleResults[highlightedIndex];
       if (result) selectResult(result);
     }
@@ -298,52 +302,51 @@ export function IngredientMapper({
               id={listboxId}
               role="listbox"
               aria-label="Catalog ingredient results"
-              className="max-h-60 overflow-y-auto"
             >
-              {visibleResults.map((item, index) => (
-                <button
-                  id={`${listboxId}-option-${item.id}`}
-                  key={item.id}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={item.id === ingredientId}
-                  className={`flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-input px-3 py-2 text-left text-sm ${
-                    index === highlightedIndex
-                      ? "bg-primary/10 text-foreground"
-                      : "text-foreground hover:bg-accent"
-                  }`}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => selectResult(item)}
-                >
-                  <span className="min-w-0 flex-1 break-words">{item.name}</span>
-                  <span className="shrink-0 text-meta text-muted-foreground">
-                    {item.source === "custom" ? "Yours" : "Global"}
-                  </span>
-                </button>
-              ))}
+              <div role="presentation" className="max-h-60 overflow-y-auto">
+                {visibleResults.map((item, index) => (
+                  <button
+                    id={`${listboxId}-option-${item.id}`}
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={item.id === ingredientId}
+                    className={`flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-input px-3 py-2 text-left text-sm ${
+                      index === highlightedIndex
+                        ? "bg-primary/10 text-foreground"
+                        : "text-foreground hover:bg-accent"
+                    }`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => selectResult(item)}
+                  >
+                    <span className="min-w-0 flex-1 break-words">{item.name}</span>
+                    <span className="shrink-0 text-meta text-muted-foreground">
+                      {item.source === "custom" ? "Yours" : "Global"}
+                    </span>
+                  </button>
+                ))}
+              </div>
               {canCreate && (
-                <button
-                  id={`${listboxId}-option-create`}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={highlightedIndex === results.length}
-                  className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-input px-3 py-2 text-left text-sm font-medium text-primary-on-card ${
-                    highlightedIndex === results.length
-                      ? "bg-primary/10"
-                      : "hover:bg-accent"
-                  }`}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={selectCreate}
-                >
-                  <span className="min-w-0 flex-1 break-words">
-                    Add “{trimmedQuery}” to catalog
-                  </span>
-                  <span className="inline-flex shrink-0 items-center rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-                    New
-                  </span>
-                </button>
+                <div role="presentation" className={createIndex > 0 ? "mt-1 border-t border-border pt-1" : undefined}>
+                  <button
+                    id={`${listboxId}-option-create`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={false}
+                    className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-input px-3 py-2 text-left text-sm font-medium text-primary-on-card ${
+                      highlightedIndex === createIndex
+                        ? "bg-primary/10"
+                        : "hover:bg-accent"
+                    }`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={selectCreate}
+                  >
+                    <Plus size={16} aria-hidden="true" className="shrink-0" />
+                    <span className="min-w-0 flex-1 break-words">Create my own &quot;{trimmedQuery}&quot;</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>

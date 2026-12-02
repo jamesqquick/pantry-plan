@@ -195,6 +195,7 @@ type SubmittedRecipe = ReturnType<typeof submittedRecipe> & {
   ingredientsStructured: Array<
     ReturnType<typeof submittedRecipe>["ingredientsStructured"][number] & {
       createIngredientName?: string;
+      createPersonalIngredient?: boolean;
     }
   >;
 };
@@ -410,6 +411,56 @@ describe.each(["create", "update"] as const)("atomic recipe %s", (method) => {
 
     expect(snapshot()).toEqual(before);
     expect(runtime.queueSearchSync).not.toHaveBeenCalled();
+  });
+
+  it("creates a personal ingredient alongside an exact global match only when explicitly requested", async () => {
+    test.sqlite.exec(`INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit)
+      VALUES ('global-cocoa', NULL, 'cocoa powder', 'cocoa powder', 'G'),
+        ('my-fennel', 'cook', 'Wild fennel', 'wild fennel', 'G')`);
+    const input: SubmittedRecipe = submittedRecipe();
+    for (const [index, choice] of [
+      { createIngredientName: "cocoa powder" },
+      { createIngredientName: "Cocoa Powder", createPersonalIngredient: true },
+      { createIngredientName: "WILD FENNEL", createPersonalIngredient: true },
+    ].entries()) {
+      input.ingredientsStructured[index] = { ...input.ingredientsStructured[index]!, ingredientId: "", ...choice };
+    }
+
+    const result = await mutate(method, input);
+
+    const personalCocoa = test.sqlite.prepare(
+      "SELECT id, name FROM Ingredient WHERE userId = 'cook' AND normalizedName = 'cocoa powder'",
+    ).all();
+    expect(personalCocoa).toEqual([{ id: expect.any(String), name: "Cocoa Powder" }]);
+    expect(test.sqlite.prepare(
+      "SELECT ingredientId FROM RecipeIngredient WHERE recipeId = ? ORDER BY sortOrder LIMIT 3",
+    ).all(result.id)).toEqual([
+      { ingredientId: "global-cocoa" },
+      { ingredientId: personalCocoa[0]!.id },
+      { ingredientId: "my-fennel" },
+    ]);
+  });
+
+  it("links the personal ingredient if another save creates it before the batch runs", async () => {
+    const input: SubmittedRecipe = submittedRecipe();
+    input.ingredientsStructured[0] = {
+      ...input.ingredientsStructured[0]!,
+      ingredientId: "",
+      createIngredientName: "Cocoa Powder",
+      createPersonalIngredient: true,
+    };
+    const batch = test.binding.batch.bind(test.binding);
+    vi.spyOn(test.binding, "batch").mockImplementationOnce((statements) => {
+      test.sqlite.exec(`INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit)
+        VALUES ('winning-cocoa', 'cook', 'Cocoa Powder', 'cocoa powder', 'G')`);
+      return batch(statements);
+    });
+
+    const result = await mutate(method, input);
+
+    expect(test.sqlite.prepare(
+      "SELECT ingredientId FROM RecipeIngredient WHERE recipeId = ? AND sortOrder = 0",
+    ).get(result.id)).toEqual({ ingredientId: "winning-cocoa" });
   });
 
   it("does not submit any writes when validation reads time out", async () => {

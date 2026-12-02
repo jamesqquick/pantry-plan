@@ -87,6 +87,27 @@ beforeEach(() => {
 });
 afterEach(() => test.sqlite.close());
 
+it("ranks exact normalized personal and global matches ahead of limited picker results", async () => {
+  await test.db.insert(ingredient).values([
+    { id: "my-cocoa", userId: "cook", name: "Cocoa Powder", normalizedName: "cocoa powder", costBasisUnit: "G" },
+    { id: "global-cocoa", name: "cocoa powder", normalizedName: "cocoa powder", costBasisUnit: "G" },
+  ]);
+  const insert = test.sqlite.prepare(
+    "INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit) VALUES (?, 'cook', ?, ?, 'G')",
+  );
+  for (let index = 0; index < 25; index++) {
+    insert.run(`mix-${index}`, `Baking mix ${index} cocoa-powder`, `baking mix ${index} cocoa powder`);
+  }
+
+  const results = await ingredients.searchForPicker.orThrow.call(ctx, { query: "cocoa-powder" });
+
+  expect(results).toHaveLength(25);
+  expect(results.slice(0, 2)).toEqual([
+    { id: "my-cocoa", name: "Cocoa Powder", normalizedName: "cocoa powder", source: "custom" },
+    { id: "global-cocoa", name: "cocoa powder", normalizedName: "cocoa powder", source: "global" },
+  ]);
+});
+
 describe("ingredient package pricing actions", () => {
   it("creates a name-only ingredient without fabricated purchase or conversion data", async () => {
     const result = await ingredients.create.bind(ctx)(partialForm({ name: "Tortillas" }));

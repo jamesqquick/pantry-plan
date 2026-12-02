@@ -1,6 +1,6 @@
 import { ActionError, defineAction } from "astro:actions";
 import { createId } from "@paralleldrive/cuid2";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import {
@@ -58,6 +58,7 @@ import { savePublicRecipe } from "./save-public-recipe";
 const recipeEditorIngredientSchema = setRecipeIngredientsSchema.shape.items.element
   .extend({
     createIngredientName: z.string().trim().min(1).max(500).optional(),
+    createPersonalIngredient: z.boolean().optional(),
   })
   .superRefine((item, context) => {
     if (item.createIngredientName && item.ingredientId) {
@@ -72,8 +73,11 @@ const recipeEditorIngredientSchema = setRecipeIngredientsSchema.shape.items.elem
 type RecipeEditorIngredientInput = z.infer<typeof recipeEditorIngredientSchema>;
 type ResolvedRecipeIngredientInput = Omit<
   RecipeEditorIngredientInput,
-  "createIngredientName"
->;
+  "createIngredientName" | "createPersonalIngredient" | "ingredientId"
+> & { ingredientId?: string | SQL };
+
+// A staged ingredient ID lookup can bind both the owner and normalized name.
+const RECIPE_INGREDIENT_INSERT_PARAMS_PER_ROW = 10;
 
 const recipeCreateInputSchema = recipeCreateSchema.extend({
   ingredientsStructured: z
@@ -145,6 +149,7 @@ async function resolveRecipeIngredientCreates(
   insertStatements: BatchItem<"sqlite">[];
 }> {
   const createNames = new Map<string, string>();
+  const personalNames = new Map<string, string>();
   for (const item of items) {
     if (!item.createIngredientName) continue;
     const normalizedName = normalizeIngredientName(item.createIngredientName);
@@ -156,6 +161,9 @@ async function resolveRecipeIngredientCreates(
     }
     if (!createNames.has(normalizedName)) {
       createNames.set(normalizedName, item.createIngredientName);
+    }
+    if (item.createPersonalIngredient && !personalNames.has(normalizedName)) {
+      personalNames.set(normalizedName, item.createIngredientName);
     }
   }
 
@@ -186,32 +194,34 @@ async function resolveRecipeIngredientCreates(
     matchingIngredients,
     userId,
   );
-  const newIngredients = normalizedNames
-    .filter((normalizedName) => !preferredIngredients.has(normalizedName))
-    .map((normalizedName) => ({
+  const newIngredients = [...createNames].flatMap(([normalizedName, name]) => {
+    const preferred = preferredIngredients.get(normalizedName);
+    const personalName = personalNames.get(normalizedName);
+    if (preferred && (!personalName || preferred.userId === userId)) return [];
+    return [{
       id: createId(),
       userId,
-      name: createNames.get(normalizedName)!,
+      name: personalName ?? name,
       normalizedName,
       costBasisUnit: "G" as const,
-    }));
-  const ingredientIdByNormalizedName = new Map(
-    [...preferredIngredients].map(([normalizedName, row]) => [
-      normalizedName,
-      row.id,
-    ]),
-  );
-  for (const row of newIngredients) {
-    ingredientIdByNormalizedName.set(row.normalizedName, row.id);
-  }
+    }];
+  });
+  const newIngredientNames = new Set(newIngredients.map((row) => row.normalizedName));
 
   const resolvedItems = items.map((item): ResolvedRecipeIngredientInput => {
-    const { createIngredientName, ...resolvedItem } = item;
+    const { createIngredientName, createPersonalIngredient, ...resolvedItem } = item;
     if (!createIngredientName) return resolvedItem;
 
-    const ingredientId = ingredientIdByNormalizedName.get(
-      normalizeIngredientName(createIngredientName),
-    );
+    const normalizedName = normalizeIngredientName(createIngredientName);
+    const preferredId = preferredIngredients.get(normalizedName)?.id;
+    // Resolve newly staged IDs inside the batch so concurrent saves can reuse
+    // whichever personal ingredient was inserted first.
+    const ingredientId = newIngredientNames.has(normalizedName) && (createPersonalIngredient || !preferredId)
+      ? sql`(${db.select({ id: ingredient.id }).from(ingredient).where(and(
+          eq(ingredient.userId, userId),
+          eq(ingredient.normalizedName, normalizedName),
+        ))})`
+      : preferredId;
     if (!ingredientId) {
       throw new ActionError({
         code: "INTERNAL_SERVER_ERROR",
@@ -226,7 +236,9 @@ async function resolveRecipeIngredientCreates(
     insertStatements: chunkRows(
       newIngredients,
       NEW_INGREDIENT_INSERT_PARAMS_PER_ROW,
-    ).map((rows) => db.insert(ingredient).values(rows)),
+    ).map((rows) => db.insert(ingredient).values(rows).onConflictDoNothing({
+      target: [ingredient.userId, ingredient.normalizedName],
+    })),
   };
 }
 
@@ -279,7 +291,7 @@ export const recipes = {
       const recipeId = createId();
 
       // Chunk bulk inserts to stay under D1's bound-parameter cap.
-      // Param counts incl. cuid id: instruction=4, ingredient=9, tag=3.
+      // Param counts incl. cuid id: instruction=4, ingredient<=10, tag=3.
       const instructionRows = input.instructions.map((text, sortOrder) => ({
         recipeId,
         sortOrder,
@@ -317,7 +329,7 @@ export const recipes = {
         ...chunkRows(instructionRows, 4).map((chunk) =>
           db.insert(recipeInstruction).values(chunk)
         ),
-        ...chunkRows(ingredientRows, 9).map((chunk) =>
+        ...chunkRows(ingredientRows, RECIPE_INGREDIENT_INSERT_PARAMS_PER_ROW).map((chunk) =>
           db.insert(recipeIngredient).values(chunk)
         ),
         ...chunkRows(tagRows, 3).map((chunk) => db.insert(recipeTag).values(chunk)),
@@ -465,7 +477,7 @@ export const recipes = {
           sectionName: item.sectionName ?? null,
           sortOrder: item.sortOrder,
         }));
-        for (const chunk of chunkRows(ingredientRows, 9)) {
+        for (const chunk of chunkRows(ingredientRows, RECIPE_INGREDIENT_INSERT_PARAMS_PER_ROW)) {
           statements.push(db.insert(recipeIngredient).values(chunk));
         }
       }
