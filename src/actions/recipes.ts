@@ -58,6 +58,7 @@ import { savePublicRecipe } from "./save-public-recipe";
 const recipeEditorIngredientSchema = setRecipeIngredientsSchema.shape.items.element
   .extend({
     createIngredientName: z.string().trim().min(1).max(500).optional(),
+    createPersonalIngredient: z.boolean().optional(),
   })
   .superRefine((item, context) => {
     if (item.createIngredientName && item.ingredientId) {
@@ -72,7 +73,7 @@ const recipeEditorIngredientSchema = setRecipeIngredientsSchema.shape.items.elem
 type RecipeEditorIngredientInput = z.infer<typeof recipeEditorIngredientSchema>;
 type ResolvedRecipeIngredientInput = Omit<
   RecipeEditorIngredientInput,
-  "createIngredientName"
+  "createIngredientName" | "createPersonalIngredient"
 >;
 
 const recipeCreateInputSchema = recipeCreateSchema.extend({
@@ -145,6 +146,7 @@ async function resolveRecipeIngredientCreates(
   insertStatements: BatchItem<"sqlite">[];
 }> {
   const createNames = new Map<string, string>();
+  const personalNames = new Map<string, string>();
   for (const item of items) {
     if (!item.createIngredientName) continue;
     const normalizedName = normalizeIngredientName(item.createIngredientName);
@@ -156,6 +158,9 @@ async function resolveRecipeIngredientCreates(
     }
     if (!createNames.has(normalizedName)) {
       createNames.set(normalizedName, item.createIngredientName);
+    }
+    if (item.createPersonalIngredient && !personalNames.has(normalizedName)) {
+      personalNames.set(normalizedName, item.createIngredientName);
     }
   }
 
@@ -186,32 +191,28 @@ async function resolveRecipeIngredientCreates(
     matchingIngredients,
     userId,
   );
-  const newIngredients = normalizedNames
-    .filter((normalizedName) => !preferredIngredients.has(normalizedName))
-    .map((normalizedName) => ({
+  const newIngredients = [...createNames].flatMap(([normalizedName, name]) => {
+    const preferred = preferredIngredients.get(normalizedName);
+    const personalName = personalNames.get(normalizedName);
+    if (preferred && (!personalName || preferred.userId === userId)) return [];
+    return [{
       id: createId(),
       userId,
-      name: createNames.get(normalizedName)!,
+      name: personalName ?? name,
       normalizedName,
       costBasisUnit: "G" as const,
-    }));
-  const ingredientIdByNormalizedName = new Map(
-    [...preferredIngredients].map(([normalizedName, row]) => [
-      normalizedName,
-      row.id,
-    ]),
-  );
-  for (const row of newIngredients) {
-    ingredientIdByNormalizedName.set(row.normalizedName, row.id);
-  }
+    }];
+  });
+  const newIngredientIds = new Map(newIngredients.map((row) => [row.normalizedName, row.id]));
 
   const resolvedItems = items.map((item): ResolvedRecipeIngredientInput => {
-    const { createIngredientName, ...resolvedItem } = item;
+    const { createIngredientName, createPersonalIngredient, ...resolvedItem } = item;
     if (!createIngredientName) return resolvedItem;
 
-    const ingredientId = ingredientIdByNormalizedName.get(
-      normalizeIngredientName(createIngredientName),
-    );
+    const normalizedName = normalizeIngredientName(createIngredientName);
+    const preferredId = preferredIngredients.get(normalizedName)?.id;
+    const newId = newIngredientIds.get(normalizedName);
+    const ingredientId = createPersonalIngredient ? newId ?? preferredId : preferredId ?? newId;
     if (!ingredientId) {
       throw new ActionError({
         code: "INTERNAL_SERVER_ERROR",
