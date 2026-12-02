@@ -118,6 +118,32 @@ describe("calculateExpenseTotals", () => {
     })).toThrow("Confirm expenses in USD.");
   });
 
+  it("requires explicitly unknown line adjustments to be resolved before confirmation", () => {
+    const line = { lineTotalMinor: 100, isBusiness: true };
+    const draft = { ...usd, lines: [{ ...line, adjustments: null }] };
+    expect(expenseCalculationDraftSchema.parse(draft)).toEqual(draft);
+    expect(() => calculateExpenseTotals(draft)).toThrow(z.ZodError);
+    expect(calculateExpenseTotals({ ...usd, lines: [line] }).transactionTotalMinor).toBe(100);
+    expect(calculateExpenseTotals({
+      ...usd, lines: [{ ...line, adjustments: noAdjustments }],
+    }).transactionTotalMinor).toBe(100);
+  });
+
+  it.each(["quantityMicros", "unitPriceMicros"] as const)(
+    "rejects nonzero line totals when only %s is known and is zero",
+    (field) => {
+      const line = { [field]: 0, lineTotalMinor: 100, isBusiness: true };
+      expect(() => calculateExpenseTotals({ ...usd, lines: [line] }))
+        .toThrow(expect.objectContaining({ path: ["lines", 0, "lineTotalMinor"] }));
+      expect(calculateExpenseTotals({
+        ...usd, lines: [{ ...line, lineTotalMinor: 0 }],
+      }).transactionTotalMinor).toBe(0);
+      expect(calculateExpenseTotals({
+        ...usd, lines: [{ ...line, [field]: 1_000_000 }],
+      }).transactionTotalMinor).toBe(100);
+    },
+  );
+
   it.each([
     [Number.MAX_SAFE_INTEGER + 1, z.ZodError],
     [1.5, z.ZodError],

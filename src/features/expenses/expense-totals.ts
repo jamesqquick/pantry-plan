@@ -34,7 +34,7 @@ export const expenseCalculationDraftSchema = z.object({
 
 const confirmationLine = draftLine.extend({
   isBusiness: z.boolean(),
-  adjustments: adjustments.nullish(),
+  adjustments: adjustments.optional(),
 }).refine(
   (line) => line.lineTotalMinor != null ||
     (line.quantityMicros != null && line.unitPriceMicros != null),
@@ -122,8 +122,9 @@ function allocateShared(
 
 /**
  * Derive confirmed USD amounts. Require explicit shared amounts, including zero
- * when an adjustment is absent. Keep reported receipt figures as independent
- * inputs and reject any known figure that fails to reconcile.
+ * when a shared adjustment is absent. Omit line adjustments if none apply.
+ * Keep reported receipt figures as independent inputs and reject any known
+ * figure that fails to reconcile.
  *
  * Round quantity × unit price half up to cents once per line. An entered line
  * total is already in cents and must agree when both rate and quantity are known.
@@ -137,11 +138,17 @@ function allocateShared(
 export function calculateExpenseTotals(input: unknown) {
   const { lines, sharedAdjustments, reportedTotals } = confirmationSchema.parse(input);
   const bases = lines.map(({ quantityMicros, unitPriceMicros, lineTotalMinor }, index) => {
+    const linePath = ["lines", index, "lineTotalMinor"];
+    if (quantityMicros === 0 || unitPriceMicros === 0) {
+      if (lineTotalMinor != null && lineTotalMinor !== 0) {
+        throw new ExpenseCalculationError(linePath, "A zero quantity or unit price requires a zero line total.");
+      }
+      return 0n;
+    }
     if (quantityMicros == null || unitPriceMicros == null) return BigInt(lineTotalMinor!);
 
     const product = BigInt(quantityMicros) * BigInt(unitPriceMicros);
     const rounded = (product + productPerCent / 2n) / productPerCent;
-    const linePath = ["lines", index, "lineTotalMinor"];
     if (lineTotalMinor != null && BigInt(lineTotalMinor) !== rounded) {
       throw new ExpenseCalculationError(linePath, "Line total does not match quantity × unit price.");
     }
