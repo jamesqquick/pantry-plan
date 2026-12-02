@@ -819,12 +819,18 @@ export default function RecipeForm({
         dockClassName={isEdit ? "sm:fixed sm:z-40 sm:border-t sm:bg-background sm:pt-2 sm:pb-[calc(0.5rem+env(safe-area-inset-bottom))]" : undefined}
       >
         {isEdit && errorMessage}
-        {!isEdit && <Button variant="secondary" className={mobileFormActionButtonClass} href="/recipes">Cancel</Button>}
+        <Button
+          variant="secondary"
+          className={isEdit ? "ml-auto min-h-11 shrink-0 px-5" : mobileFormActionButtonClass}
+          href={isEdit && initial.id ? `/recipes/${initial.id}` : "/recipes"}
+        >
+          Cancel
+        </Button>
         <Button
           type="submit"
           disabled={pending}
           aria-label={!pending && isEdit ? "Save changes" : undefined}
-          className={isEdit ? "ml-auto min-h-11 shrink-0 px-5" : `${mobileFormActionButtonClass} w-full px-5 sm:w-auto`}
+          className={isEdit ? "min-h-11 shrink-0 px-5" : `${mobileFormActionButtonClass} w-full px-5 sm:w-auto`}
         >
           {pending
             ? mode === "create"

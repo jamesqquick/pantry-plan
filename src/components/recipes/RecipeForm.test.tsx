@@ -372,7 +372,12 @@ it("starts only Recipe Info expanded and puts add actions in the open edit secti
   await user.click(additionalInfo);
   expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Search tags" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Save changes" }).textContent).toBe("Save");
+  const save = screen.getByRole("button", { name: "Save changes" });
+  const cancel = screen.getByRole("link", { name: "Cancel" });
+  expect(save.textContent).toBe("Save");
+  expect(cancel.getAttribute("href")).toBe("/recipes/recipe-123");
+  expect(cancel.nextElementSibling).toBe(save);
+  expect(screen.getByRole("group", { name: "Form actions" }).contains(cancel)).toBe(true);
 
   cleanup();
   renderForm("create", initial);

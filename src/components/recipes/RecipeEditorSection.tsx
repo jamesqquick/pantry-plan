@@ -39,8 +39,8 @@ export function RecipeEditorSection({
 
   const { expanded, onToggle, count } = disclosure;
   return (
-    <section id={id} aria-labelledby={headingId} className="scroll-mt-[var(--recipe-editor-top,0px)]">
-      <header className="sticky top-[var(--recipe-editor-top,0px)] z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-card px-3 py-1.5 shadow-sm">
+    <section id={id} aria-labelledby={headingId} className="scroll-mt-[env(safe-area-inset-top)]">
+      <header className="sticky top-[env(safe-area-inset-top)] z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-card px-3 py-1.5 shadow-sm">
         <h2 id={headingId} className="min-w-0 flex-auto font-display text-lg text-foreground sm:text-xl">
           <button
             type="button"
@@ -69,7 +69,7 @@ export function RecipeEditorSection({
       <div
         id={contentId}
         hidden={!expanded}
-        className="mt-3 space-y-3 [&_:is(input,textarea,button,a)]:scroll-mt-[calc(7rem+var(--recipe-editor-top,0px))] [&_:is(input,textarea,button,a)]:scroll-mb-[calc(5rem+env(safe-area-inset-bottom))]"
+        className="mt-3 space-y-3 [&_:is(input,textarea,button,a)]:scroll-mt-[calc(7rem+env(safe-area-inset-top))] [&_:is(input,textarea,button,a)]:scroll-mb-[calc(5rem+env(safe-area-inset-bottom))]"
       >
         {children}
       </div>
