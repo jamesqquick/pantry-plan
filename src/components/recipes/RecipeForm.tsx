@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { actions } from "astro:actions";
-import { ChevronDown } from "lucide-react";
 import { INGREDIENT_UNITS, type IngredientUnit } from "@/db/schema/enums";
 import { parseQuantityText } from "@/lib/quantity/quantity";
 import { Button } from "@/components/ui/Button";
@@ -23,6 +22,7 @@ import { groupIngredients } from "@/features/recipes/group-ingredients";
 import { requiredIngredientMeasurementsSchema } from "@/features/recipes/ingredient-measurements";
 import { MAX_INGREDIENT_SECTION_NAME, type RecipeIngredientItemInput } from "@/features/recipes/recipe-ingredients.schemas";
 import { SortableRecipeList } from "./SortableRecipeList";
+import { RecipeEditorSection } from "./RecipeEditorSection";
 import { useRecipeEditorRows } from "./useRecipeEditorRows";
 import { RecipePhotoFields } from "./RecipePhotoFields";
 import { RecipeSharing, type RecipeSharingSettings } from "./RecipeSharing";
@@ -112,6 +112,7 @@ export default function RecipeForm({
   onBusyChange,
   sharing,
 }: RecipeFormProps) {
+  const isEdit = mode === "edit";
   const [title, setTitle] = useState(initial.title);
   const [sourceUrl, setSourceUrl] = useState(initial.sourceUrl);
   const [imageUrl, setImageUrl] = useState(initial.imageUrl);
@@ -130,8 +131,10 @@ export default function RecipeForm({
   const ingredientCount = ingredients.rows.filter(({ value }) => value.kind === "ingredient").length;
   const instructions = useRecipeEditorRows(initial.instructions, () => "");
   const [tagIds, setTagIds] = useState<Set<string>>(new Set(initial.tagIds));
-  const [ingredientsOpen, setIngredientsOpen] = useState(mode === "create");
-  const [instructionsOpen, setInstructionsOpen] = useState(mode === "create");
+  const [recipeInfoOpen, setRecipeInfoOpen] = useState(true);
+  const [ingredientsOpen, setIngredientsOpen] = useState(false);
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [additionalInfoOpen, setAdditionalInfoOpen] = useState(false);
   const [newTagNames, setNewTagNames] = useState<string[]>([]);
 
   const [pending, setPending] = useState(false);
@@ -142,14 +145,40 @@ export default function RecipeForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [invalidFieldId, setInvalidFieldId] = useState<string | null>(null);
 
+  function focusField(id: string) {
+    requestAnimationFrame(() => {
+      const field = document.getElementById(id);
+      field?.focus({ preventScroll: isEdit });
+      if (isEdit) field?.scrollIntoView?.({ block: "center" });
+    });
+  }
+
   function showFieldErrors(fields: Record<string, string[]>) {
     setFieldErrors(fields);
-    if (Object.keys(fields).some((key) => key.startsWith("ingredients"))) {
+    const keys = Object.keys(fields);
+    if (keys.some((key) => key.startsWith("ingredients"))) {
       setIngredientsOpen(true);
     }
-    if (Object.keys(fields).some((key) => key.startsWith("instructions"))) {
+    if (keys.some((key) => key.startsWith("instructions"))) {
       setInstructionsOpen(true);
     }
+    const infoInputs = {
+      title: "title",
+      sourceUrl: "sourceUrl",
+      servings: "servings",
+      prepTimeMinutes: "prepTime",
+      cookTimeMinutes: "cookTime",
+      totalTimeMinutes: "totalTime",
+    };
+    const invalidInfoInput = Object.entries(infoInputs).find(([key]) => fields[key]?.length)?.[1];
+    if (invalidInfoInput || fields.imageUrl?.length) {
+      setRecipeInfoOpen(true);
+    }
+    if (keys.some((key) => ["notes", "tagIds", "newTagNames"].includes(key))) {
+      setAdditionalInfoOpen(true);
+    }
+    if (isEdit && invalidInfoInput) focusField(invalidInfoInput);
+    else if (isEdit && fields.notes?.length) focusField("notes");
   }
 
   useEffect(() => {
@@ -242,7 +271,7 @@ export default function RecipeForm({
           : `Choose a unit for "${label}".`);
         setInvalidFieldId(fieldId);
         setIngredientsOpen(true);
-        window.setTimeout(() => document.getElementById(fieldId)?.focus(), 0);
+        focusField(fieldId);
         return;
       }
 
@@ -251,7 +280,7 @@ export default function RecipeForm({
         setError(`Ingredient name is required for "${label}".`);
         setInvalidFieldId(fieldId);
         setIngredientsOpen(true);
-        window.setTimeout(() => document.getElementById(fieldId)?.focus(), 0);
+        focusField(fieldId);
         return;
       }
 
@@ -261,7 +290,7 @@ export default function RecipeForm({
           setError(section.name ? "Give adjacent sections different names." : "Name each section that has ingredients.");
           setInvalidFieldId(fieldId);
           setIngredientsOpen(true);
-          requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
+          focusField(fieldId);
           return;
         }
         previousSection = section;
@@ -301,7 +330,7 @@ export default function RecipeForm({
       setError("At least one instruction is required.");
       if (mode === "edit") {
         setInstructionsOpen(true);
-        window.setTimeout(() => document.getElementById(instructions.rows[0]!.id)?.focus(), 0);
+        focusField(instructions.rows[0]!.id);
       }
       return;
     }
@@ -479,9 +508,9 @@ export default function RecipeForm({
     </div>
   );
 
-  return (
-    <form onSubmit={handleSubmit} className="space-y-8" noValidate>
-      {mode === "edit" && initial.id && sharing && savedSharing && (
+  const recipeInfo = (
+    <div className="space-y-4">
+      {isEdit && initial.id && sharing && savedSharing && (
         <RecipeSharing
           recipeId={initial.id}
           canPublish={sharing.canPublish}
@@ -492,70 +521,108 @@ export default function RecipeForm({
           onToggle={() => setDraftPublic((value) => !value)}
         />
       )}
-      <section className="space-y-4">
-        <div className={mode === "edit" ? "flex flex-col gap-5 md:flex-row md:items-start" : ""}>
-          {mode === "edit" && (
-            <div className="recipe-photo-hero w-full md:w-48 md:shrink-0">
-              {photoField}
-            </div>
-          )}
-          <div className={mode === "edit" ? "min-w-0 flex-1 space-y-4" : ""}>
-            <div>
-              <label htmlFor="title" className="mb-1 block text-sm font-medium">
-                Title
-              </label>
-              <Input
-                id="title"
-                name="title"
-                required
-                autoComplete="off"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                aria-invalid={!!fieldErrors.title}
-              />
-              {fieldErrors.title?.[0] && (
-                <p className="mt-1 text-meta text-destructive">
-                  {fieldErrors.title[0]}
-                </p>
-              )}
-            </div>
-            {mode === "edit" && recipeDetails}
-            {mode === "edit" && sourceUrlField}
+      <div className={isEdit ? "flex flex-col gap-5 md:flex-row md:items-start" : ""}>
+        {isEdit && (
+          <div className="recipe-photo-hero w-full md:w-48 md:shrink-0">
+            {photoField}
           </div>
+        )}
+        <div className={isEdit ? "min-w-0 flex-1 space-y-4" : ""}>
+          <div>
+            <label htmlFor="title" className="mb-1 block text-sm font-medium">Title</label>
+            <Input
+              id="title"
+              name="title"
+              required
+              autoComplete="off"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              aria-invalid={!!fieldErrors.title}
+            />
+            {fieldErrors.title?.[0] && (
+              <p className="mt-1 text-meta text-destructive">{fieldErrors.title[0]}</p>
+            )}
+          </div>
+          {isEdit && recipeDetails}
+          {isEdit && sourceUrlField}
         </div>
-
-        {mode === "create" && (
+      </div>
+      {!isEdit && (
+        <>
           <div className="grid gap-4 sm:grid-cols-2">
             {sourceUrlField}
             {photoField}
           </div>
-        )}
+          {recipeDetails}
+        </>
+      )}
+    </div>
+  );
 
-        {mode === "create" && recipeDetails}
+  const additionalInfo = (
+    <>
+      <RecipeTags
+        allTags={allTags}
+        selectedTagIds={tagIds}
+        newTagNames={newTagNames}
+        onToggleTag={toggleTag}
+        onNewTagNamesChange={setNewTagNames}
+        disabled={pending}
+      />
+      <section className="space-y-2">
+        <label htmlFor="notes" className="block text-sm font-medium">
+          Notes
+          <span className="ml-1 text-muted-foreground">
+            (markdown supported)
+          </span>
+        </label>
+        <Textarea
+          id="notes"
+          rows={5}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Anything else worth remembering — substitutions, timing, serving ideas…"
+          className="min-h-[7rem]"
+        />
       </section>
+    </>
+  );
 
-      <section id="recipe-ingredients" className="scroll-mt-24 space-y-3">
-        <h2 className="font-display text-xl text-foreground">
-          {mode === "edit" ? (
-            <button
-              type="button"
-              aria-label={`Ingredients, ${ingredientCount} ${ingredientCount === 1 ? "ingredient" : "ingredients"}`}
-              aria-expanded={ingredientsOpen}
-              aria-controls="recipe-ingredients-content"
-              onClick={() => setIngredientsOpen((open) => !open)}
-              className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              <span className="flex-1">Ingredients</span>
-              <span className="font-ui text-sm font-normal text-muted-foreground">
-                {ingredientCount} {ingredientCount === 1 ? "ingredient" : "ingredients"}
-              </span>
-              <ChevronDown className={`size-5 shrink-0 transition-transform motion-reduce:transition-none ${ingredientsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-            </button>
-          ) : "Ingredients"}
-        </h2>
-        <div id="recipe-ingredients-content" hidden={mode === "edit" && !ingredientsOpen} className="space-y-3">
+  const errorMessage = error && (
+    <div
+      id="recipe-form-error"
+      role="alert"
+      className={isEdit
+        ? "min-w-0 text-sm break-words text-destructive"
+        : "rounded-input border border-destructive/40 bg-destructive/5 px-4 py-3 text-body text-destructive"}
+    >
+      {error}
+    </div>
+  );
+
+  return (
+    <form onSubmit={handleSubmit} className={isEdit ? "space-y-8 lg:pb-12" : "space-y-8"} noValidate>
+      {isEdit ? (
+        <RecipeEditorSection
+          id="recipe-info"
+          title="Recipe Info"
+          disclosure={{ expanded: recipeInfoOpen, onToggle: () => setRecipeInfoOpen((open) => !open) }}
+        >
+          {recipeInfo}
+        </RecipeEditorSection>
+      ) : recipeInfo}
+
         <SortableRecipeList
           kind="ingredient"
+          section={{
+            id: "recipe-ingredients",
+            title: "Ingredients",
+            disclosure: isEdit ? {
+              expanded: ingredientsOpen,
+              onToggle: () => setIngredientsOpen((open) => !open),
+              count: `${ingredientCount} ${ingredientCount === 1 ? "ingredient" : "ingredients"}`,
+            } : undefined,
+          }}
           rows={ingredients.rows}
           disabled={pending}
           onAdd={addIngredient}
@@ -698,31 +765,19 @@ export default function RecipeForm({
             </>
           )}
         </SortableRecipeList>
-        </div>
-      </section>
 
-      <section className="space-y-3">
-        <h2 className="font-display text-xl text-foreground">
-          {mode === "edit" ? (
-            <button
-              type="button"
-              aria-label={`Instructions, ${instructions.rows.length} ${instructions.rows.length === 1 ? "step" : "steps"}`}
-              aria-expanded={instructionsOpen}
-              aria-controls="recipe-instructions-content"
-              onClick={() => setInstructionsOpen((open) => !open)}
-              className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              <span className="flex-1">Instructions</span>
-              <span className="font-ui text-sm font-normal text-muted-foreground">
-                {instructions.rows.length} {instructions.rows.length === 1 ? "step" : "steps"}
-              </span>
-              <ChevronDown className={`size-5 shrink-0 transition-transform motion-reduce:transition-none ${instructionsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-            </button>
-          ) : "Instructions"}
-        </h2>
-        <div id="recipe-instructions-content" hidden={mode === "edit" && !instructionsOpen} className="space-y-3">
         <SortableRecipeList
           kind="step"
+          section={{
+            id: "recipe-instructions",
+            title: "Instructions",
+            disclosure: isEdit ? {
+              expanded: instructionsOpen,
+              onToggle: () => setInstructionsOpen((open) => !open),
+              count: `${instructions.rows.length} ${instructions.rows.length === 1 ? "step" : "steps"}`,
+            } : undefined,
+          }}
+          error={fieldErrors.instructions?.[0]}
           rows={instructions.rows}
           disabled={pending}
           onAdd={instructions.add}
@@ -746,66 +801,30 @@ export default function RecipeForm({
             </>
           )}
         </SortableRecipeList>
-        {fieldErrors.instructions?.[0] && (
-          <p className="text-meta text-destructive">
-            {fieldErrors.instructions[0]}
-          </p>
-        )}
-        </div>
-      </section>
 
-      <RecipeTags
-        allTags={allTags}
-        selectedTagIds={tagIds}
-        newTagNames={newTagNames}
-        onToggleTag={toggleTag}
-        onNewTagNamesChange={setNewTagNames}
-        disabled={pending}
-      />
-
-      <section className="space-y-2">
-        <label htmlFor="notes" className="block text-sm font-medium">
-          Notes
-          <span className="ml-1 text-muted-foreground">
-            (markdown supported)
-          </span>
-        </label>
-        <Textarea
-          id="notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          rows={5}
-          placeholder="Anything else worth remembering — substitutions, timing, serving ideas…"
-          className="min-h-[7rem]"
-        />
-      </section>
-
-      {error && (
-        <div
-          id="recipe-form-error"
-          role="alert"
-          className="rounded-input border border-destructive/40 bg-destructive/5 px-4 py-3 text-body text-destructive"
+      {isEdit ? (
+        <RecipeEditorSection
+          id="recipe-additional-info"
+          title="Additional Info"
+          disclosure={{ expanded: additionalInfoOpen, onToggle: () => setAdditionalInfoOpen((open) => !open) }}
         >
-          {error}
-        </div>
-      )}
+          {additionalInfo}
+        </RecipeEditorSection>
+      ) : additionalInfo}
 
-      <MobileFormActions className="flex-row sm:justify-end sm:gap-3">
-        <Button
-          variant="secondary"
-          className={mobileFormActionButtonClass}
-          href={
-            mode === "edit" && initial.id
-              ? `/recipes/${initial.id}`
-              : "/recipes"
-          }
-        >
-          Cancel
-        </Button>
+      {!isEdit && errorMessage}
+
+      <MobileFormActions
+        className={isEdit ? "justify-end px-1 sm:mx-auto sm:w-full sm:max-w-6xl sm:px-8" : "flex-row sm:justify-end sm:gap-3"}
+        dockClassName={isEdit ? "sm:fixed sm:z-40 sm:border-t sm:bg-background sm:pt-2 sm:pb-[calc(0.5rem+env(safe-area-inset-bottom))]" : undefined}
+      >
+        {isEdit && errorMessage}
+        {!isEdit && <Button variant="secondary" className={mobileFormActionButtonClass} href="/recipes">Cancel</Button>}
         <Button
           type="submit"
           disabled={pending}
-          className={`${mobileFormActionButtonClass} w-full px-5 sm:w-auto`}
+          aria-label={!pending && isEdit ? "Save changes" : undefined}
+          className={isEdit ? "ml-auto min-h-11 shrink-0 px-5" : `${mobileFormActionButtonClass} w-full px-5 sm:w-auto`}
         >
           {pending
             ? mode === "create"
@@ -813,7 +832,7 @@ export default function RecipeForm({
               : "Saving…"
             : mode === "create"
               ? "Create recipe"
-              : "Save changes"}
+              : "Save"}
         </Button>
       </MobileFormActions>
     </form>
