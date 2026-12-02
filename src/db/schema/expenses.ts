@@ -1,7 +1,8 @@
 import { isNull } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { cuidPk, createdAt, updatedAt } from "./_shared";
 import { user } from "./users";
+import type { ExpenseAdjustmentInput, ExpenseReportedTotalsInput } from "@/features/expenses/expense-totals";
 
 export const expense = sqliteTable(
   "Expense",
@@ -23,10 +24,25 @@ export const expense = sqliteTable(
     feesMinor: integer("feesMinor"),
     transactionTotalMinor: integer("transactionTotalMinor"),
     businessTotalMinor: integer("businessTotalMinor"),
+    revision: text("revision").notNull().default(""),
+    sharedAdjustments: text("sharedAdjustments", { mode: "json" }).$type<ExpenseAdjustmentInput>(),
+    reportedTotals: text("reportedTotals", { mode: "json" }).$type<ExpenseReportedTotalsInput>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [index("Expense_userId_purchaseDate_idx").on(t.userId, t.purchaseDate)]
+);
+
+export const expenseCreateRequest = sqliteTable(
+  "ExpenseCreateRequest",
+  {
+    userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+    requestId: text("requestId").notNull(),
+    requestHash: text("requestHash").notNull(),
+    // Keep successful request IDs after expense deletion so late retries cannot recreate it.
+    expenseId: text("expenseId").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.requestId] })]
 );
 
 export const expenseCategory = sqliteTable(
@@ -64,7 +80,10 @@ export const expenseItem = sqliteTable(
     /** Unit price in millionths of the expense currency's major unit. */
     unitPriceMicros: integer("unitPriceMicros"),
     lineTotalMinor: integer("lineTotalMinor"),
+    reportedLineTotalMinor: integer("reportedLineTotalMinor"),
     isBusiness: integer("isBusiness", { mode: "boolean" }),
+    adjustments: text("adjustments", { mode: "json" }).$type<ExpenseAdjustmentInput>(),
+    allocatedTotalMinor: integer("allocatedTotalMinor"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

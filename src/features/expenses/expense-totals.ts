@@ -17,6 +17,8 @@ const reportedTotals = draftAdjustments.extend({
   subtotalMinor: unknownAmount,
   transactionTotalMinor: unknownAmount,
 });
+export type ExpenseAdjustmentInput = z.infer<typeof draftAdjustments>;
+export type ExpenseReportedTotalsInput = z.infer<typeof reportedTotals>;
 const draftLine = z.object({
   quantityMicros: unknownAmount,
   unitPriceMicros: unknownAmount,
