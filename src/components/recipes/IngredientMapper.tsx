@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { actions } from "astro:actions";
-import { ChevronDown, Info, Search } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import {
   Tooltip,
@@ -40,6 +40,8 @@ export function IngredientMapper({
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const helpWasOpenOnPointerDown = useRef(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PickerResult[]>([]);
@@ -52,6 +54,8 @@ export function IngredientMapper({
   const selectedName =
     ingredientName || createIngredientName || ingredientId || "";
   const isMapped = Boolean(ingredientId || createIngredientName);
+  const showNewBadge = !open && Boolean(createIngredientName);
+  const showSearchHint = open && trimmedQuery.length === 0;
   const searchComplete = completedQuery === trimmedQuery;
   const visibleResults = searchComplete ? results : [];
   const canCreate =
@@ -63,19 +67,27 @@ export function IngredientMapper({
       : undefined;
 
   useEffect(() => {
-    function handleOutsidePointer(event: MouseEvent) {
+    if (!open) return;
+
+    function handleOutsidePointer(event: PointerEvent) {
       if (containerRef.current?.contains(event.target as Node)) return;
       setOpen(false);
-      setResults([]);
-      setSearching(false);
-      setSearchError(null);
-      setCompletedQuery(null);
-      setHighlightedIndex(-1);
     }
 
-    document.addEventListener("mousedown", handleOutsidePointer);
-    return () => document.removeEventListener("mousedown", handleOutsidePointer);
-  }, []);
+    document.addEventListener("pointerdown", handleOutsidePointer);
+    return () => document.removeEventListener("pointerdown", handleOutsidePointer);
+  }, [open]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!open && input && document.activeElement === input) input.select();
+  }, [open, selectedName]);
+
+  useEffect(() => {
+    if (open && activeOption) {
+      document.getElementById(activeOption)?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [open, activeOption]);
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -127,22 +139,7 @@ export function IngredientMapper({
 
   function closePicker(clearSearch = false) {
     setOpen(false);
-    setResults([]);
-    setSearching(false);
-    setSearchError(null);
-    setCompletedQuery(null);
-    setHighlightedIndex(-1);
     if (clearSearch) setQuery("");
-  }
-
-  function togglePicker() {
-    if (disabled) return;
-    if (open) {
-      closePicker();
-      return;
-    }
-    setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   function selectResult(item: PickerResult) {
@@ -160,6 +157,7 @@ export function IngredientMapper({
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      setOpen(true);
       if (optionCount > 0) {
         setHighlightedIndex((current) =>
           event.key === "ArrowDown"
@@ -167,33 +165,54 @@ export function IngredientMapper({
             : Math.max(current - 1, 0),
         );
       }
-    } else if (event.key === "Enter" && optionCount > 0) {
+    } else if (event.key === "Enter") {
       event.preventDefault();
-      const index = Math.max(highlightedIndex, 0);
-      if (canCreate && index === results.length) selectCreate();
-      else if (visibleResults[index]) selectResult(visibleResults[index]!);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      closePicker();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      if (canCreate && highlightedIndex === results.length) selectCreate();
+      const result = visibleResults[highlightedIndex];
+      if (result) selectResult(result);
     }
   }
 
   return (
-    <div ref={containerRef} className="relative w-full min-w-0 space-y-1.5">
+    <div
+      ref={containerRef}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) closePicker();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        inputRef.current?.focus();
+        closePicker();
+      }}
+      className="relative w-full min-w-0 space-y-1.5"
+    >
       <div className="flex min-h-5 items-center gap-1.5">
-        <span
-          id={`${listboxId}-field-label`}
+        <label
+          htmlFor={`${listboxId}-input`}
           className="text-meta font-medium text-muted-foreground"
         >
           Catalog ingredient
-        </span>
+        </label>
         <TooltipProvider>
-          <Tooltip>
+          <Tooltip open={helpOpen && !disabled} onOpenChange={setHelpOpen}>
             <TooltipTrigger asChild>
               <button
                 type="button"
                 aria-label="About catalog ingredients"
                 disabled={disabled}
+                onPointerDownCapture={() => {
+                  // Radix dismisses an open tooltip on pointer down, before click runs.
+                  helpWasOpenOnPointerDown.current = helpOpen;
+                }}
+                onClick={(event) => {
+                  event.preventDefault();
+                  setHelpOpen(event.detail === 0 ? !helpOpen : !helpWasOpenOnPointerDown.current);
+                }}
                 className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Info size={15} aria-hidden="true" />
@@ -204,28 +223,38 @@ export function IngredientMapper({
         </TooltipProvider>
       </div>
 
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={isMapped
-          ? createIngredientName
-            ? `${selectedName}, new catalog ingredient`
-            : selectedName
-          : "Choose an ingredient"}
-        aria-describedby={`${listboxId}-field-label`}
-        disabled={disabled}
-        onClick={togglePicker}
-        className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-input border border-input bg-card px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <span
-          className={`min-w-0 flex-1 truncate ${isMapped ? "" : "text-muted-foreground"}`}
-        >
-          {isMapped ? selectedName : "Choose an ingredient"}
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          {createIngredientName && (
-            <span className="inline-flex shrink-0 items-center rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+      <div className="relative">
+        <Input
+          ref={inputRef}
+          id={`${listboxId}-input`}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open && !disabled}
+          aria-controls={open && !disabled ? listboxId : undefined}
+          aria-activedescendant={open ? activeOption : undefined}
+          aria-describedby={
+            showSearchHint ? `${listboxId}-hint` : showNewBadge ? `${listboxId}-new` : undefined
+          }
+          autoComplete="off"
+          disabled={disabled}
+          maxLength={500}
+          placeholder="Choose an ingredient"
+          value={open ? query : selectedName}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+          className={`h-11 min-w-0 hover:border-foreground/40 ${showNewBadge ? "pr-24" : "pr-10"}`}
+        />
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center gap-2">
+          {showNewBadge && (
+            <span
+              id={`${listboxId}-new`}
+              className="inline-flex shrink-0 items-center rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-medium text-success"
+            >
               New
             </span>
           )}
@@ -235,132 +264,106 @@ export function IngredientMapper({
             className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
           />
         </span>
-      </button>
+      </div>
 
       {open && !disabled && (
         <div className="absolute left-0 right-0 top-full z-50 mt-1 w-full max-w-full overflow-hidden rounded-input border border-border bg-card shadow-lg">
-          <div className="relative p-2">
-            <Search
-              size={16}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              ref={inputRef}
-              role="combobox"
-              aria-label="Search catalog ingredients"
-              aria-autocomplete="list"
-              aria-expanded={searching || optionCount > 0}
-              aria-controls={optionCount > 0 ? listboxId : undefined}
-              aria-activedescendant={activeOption}
-              autoComplete="off"
-              maxLength={500}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Search catalog ingredients"
-              className="h-11 pl-10 pr-3"
-            />
-          </div>
-
-          <div className="max-h-64 overflow-y-auto border-t border-border p-1">
+          <div className="p-1">
             {searching && (
-              <p role="status" className="px-3 py-2 text-meta text-muted-foreground">
+              <p role="status" onMouseDown={(event) => event.preventDefault()} className="px-3 py-2 text-meta text-muted-foreground">
                 Searching catalog…
               </p>
             )}
             {searchError && (
-              <p role="alert" className="px-3 py-2 text-meta text-destructive">
+              <p role="alert" onMouseDown={(event) => event.preventDefault()} className="px-3 py-2 text-meta text-destructive">
                 {searchError}
               </p>
             )}
-            {!searching && !searchError && trimmedQuery.length === 0 && (
-              <p className="px-3 py-2 text-meta text-muted-foreground">
-                Search your catalog by ingredient name.
-              </p>
-            )}
-            {searchComplete && !searching && optionCount > 0 && (
+            {showSearchHint && (
               <div
-                id={listboxId}
-                role="listbox"
-                aria-label="Catalog ingredient results"
-                className="max-h-60 overflow-y-auto"
+                id={`${listboxId}-hint`}
+                onMouseDown={(event) => event.preventDefault()}
+                className="px-3 py-2 text-meta text-muted-foreground"
               >
-                {visibleResults.map((item, index) => (
-                  <button
-                    id={`${listboxId}-option-${item.id}`}
-                    key={item.id}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={item.id === ingredientId}
-                    className={`flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-input px-3 py-2 text-left text-sm ${
-                      index === highlightedIndex
-                        ? "bg-primary/10 text-foreground"
-                        : "text-foreground hover:bg-accent"
-                    }`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => selectResult(item)}
-                  >
-                    <span className="min-w-0 flex-1 break-words">{item.name}</span>
-                    <span className="shrink-0 text-meta text-muted-foreground">
-                      {item.source === "custom" ? "Yours" : "Global"}
-                    </span>
-                  </button>
-                ))}
-                {canCreate && (
-                  <button
-                    id={`${listboxId}-option-create`}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={highlightedIndex === results.length}
-                    className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-input px-3 py-2 text-left text-sm font-medium text-primary-on-card ${
-                      highlightedIndex === results.length
-                        ? "bg-primary/10"
-                        : "hover:bg-accent"
-                    }`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={selectCreate}
-                  >
-                    <span className="min-w-0 flex-1 break-words">
-                      Add “{trimmedQuery}” to catalog
-                    </span>
-                    <span className="inline-flex shrink-0 items-center rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-                      New
-                    </span>
-                  </button>
+                <p>Search your catalog by ingredient name.</p>
+                {isMapped && (
+                  <p className="mt-1 break-words">
+                    {createIngredientName ? "New catalog ingredient: " : "Current mapping: "}
+                    {selectedName}
+                  </p>
                 )}
               </div>
             )}
-            {searchComplete && !searching && !searchError && optionCount === 0 && (
-              <p className="px-3 py-2 text-meta text-muted-foreground">
-                No matches found.
-              </p>
-            )}
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label="Catalog ingredient results"
+              className="max-h-60 overflow-y-auto"
+            >
+              {visibleResults.map((item, index) => (
+                <button
+                  id={`${listboxId}-option-${item.id}`}
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={item.id === ingredientId}
+                  className={`flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-input px-3 py-2 text-left text-sm ${
+                    index === highlightedIndex
+                      ? "bg-primary/10 text-foreground"
+                      : "text-foreground hover:bg-accent"
+                  }`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => selectResult(item)}
+                >
+                  <span className="min-w-0 flex-1 break-words">{item.name}</span>
+                  <span className="shrink-0 text-meta text-muted-foreground">
+                    {item.source === "custom" ? "Yours" : "Global"}
+                  </span>
+                </button>
+              ))}
+              {canCreate && (
+                <button
+                  id={`${listboxId}-option-create`}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={highlightedIndex === results.length}
+                  className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-input px-3 py-2 text-left text-sm font-medium text-primary-on-card ${
+                    highlightedIndex === results.length
+                      ? "bg-primary/10"
+                      : "hover:bg-accent"
+                  }`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={selectCreate}
+                >
+                  <span className="min-w-0 flex-1 break-words">
+                    Add “{trimmedQuery}” to catalog
+                  </span>
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+                    New
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 border-t border-border px-2 py-2">
-            {isMapped && (
+          {isMapped && (
+            <div className="border-t border-border px-2 py-2">
               <button
                 type="button"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   onClear();
+                  inputRef.current?.focus();
                   closePicker(true);
                 }}
                 className="min-h-11 rounded-input px-3 py-2 text-meta font-medium text-primary-on-card hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Clear mapping
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => closePicker()}
-              className="ml-auto min-h-11 rounded-input px-3 py-2 text-meta font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Cancel
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>
