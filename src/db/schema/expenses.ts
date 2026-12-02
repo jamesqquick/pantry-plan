@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { isNull } from "drizzle-orm";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { cuidPk, createdAt, updatedAt } from "./_shared";
 import { user } from "./users";
 
@@ -28,6 +29,24 @@ export const expense = sqliteTable(
   (t) => [index("Expense_userId_purchaseDate_idx").on(t.userId, t.purchaseDate)]
 );
 
+export const expenseCategory = sqliteTable(
+  "ExpenseCategory",
+  {
+    id: cuidPk(),
+    // A null owner identifies a shared, read-only default.
+    userId: text("userId").references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    normalizedName: text("normalizedName").notNull(),
+    archivedAt: integer("archivedAt", { mode: "timestamp_ms" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("ExpenseCategory_userId_normalizedName_key").on(t.userId, t.normalizedName),
+    uniqueIndex("ExpenseCategory_default_normalizedName_key").on(t.normalizedName).where(isNull(t.userId)),
+  ]
+);
+
 export const expenseItem = sqliteTable(
   "ExpenseItem",
   {
@@ -36,6 +55,7 @@ export const expenseItem = sqliteTable(
     expenseId: text("expenseId")
       .notNull()
       .references(() => expense.id, { onDelete: "cascade" }),
+    categoryId: text("categoryId").references(() => expenseCategory.id),
     sortOrder: integer("sortOrder").notNull(),
     name: text("name"),
     /** Quantity in millionths of the line's unit. */
@@ -48,8 +68,12 @@ export const expenseItem = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("ExpenseItem_expenseId_sortOrder_idx").on(t.expenseId, t.sortOrder)]
+  (t) => [
+    index("ExpenseItem_expenseId_sortOrder_idx").on(t.expenseId, t.sortOrder),
+    index("ExpenseItem_categoryId_idx").on(t.categoryId),
+  ]
 );
 
 export type Expense = typeof expense.$inferSelect;
+export type ExpenseCategory = typeof expenseCategory.$inferSelect;
 export type ExpenseItem = typeof expenseItem.$inferSelect;

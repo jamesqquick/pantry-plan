@@ -111,3 +111,33 @@ it("adds empty expense tables without changing existing accounts or costing data
   expect(db.prepare("SELECT * FROM ExpenseItem").all()).toEqual([]);
   expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
+
+it("adds seeded categories without reclassifying existing expense items", () => {
+  const migration = "0020_expense_categories.sql";
+  const db = databaseBefore(migration);
+  db.exec(`
+    INSERT INTO user (id, name, email, createdAt, updatedAt)
+      VALUES ('cook', 'Cook', 'cook@example.test', 1, 1);
+    INSERT INTO Expense (id, userId, transactionTotalMinor) VALUES ('purchase', 'cook', 2500);
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, lineTotalMinor, isBusiness)
+      VALUES ('line', 'purchase', 0, 'Flour', 2500, 1);
+  `);
+  const purchase = db.prepare("SELECT * FROM Expense").get();
+  const line = db.prepare("SELECT * FROM ExpenseItem").get();
+
+  applyMigration(db, migration);
+
+  expect(db.prepare("SELECT * FROM Expense").get()).toEqual(purchase);
+  expect(db.prepare("SELECT * FROM ExpenseItem").get()).toEqual({ ...line, categoryId: null });
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+
+  const categories = db.prepare("SELECT * FROM ExpenseCategory ORDER BY id");
+  const seeded = categories.all();
+  expect(seeded).toHaveLength(10);
+  const seed = readFileSync(path.join(migrationsDir, migration), "utf8")
+    .split("--> statement-breakpoint")
+    .find((statement) => statement.trimStart().startsWith("INSERT INTO `ExpenseCategory`"));
+  expect(seed).toBeDefined();
+  db.exec(seed!);
+  expect(categories.all()).toEqual(seeded);
+});
