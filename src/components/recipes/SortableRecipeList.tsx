@@ -14,6 +14,7 @@ import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
+import { RecipeEditorSection, type RecipeEditorSectionOptions } from "./RecipeEditorSection";
 import type { RecipeEditorRow } from "./useRecipeEditorRows";
 
 type RowKind = "ingredient" | "step";
@@ -29,6 +30,8 @@ interface SortableRecipeListProps<T> {
   onRemove: (id: string) => void;
   getText: (value: T) => string;
   isSection?: (value: T) => boolean;
+  section?: RecipeEditorSectionOptions;
+  error?: string;
   children: (row: RecipeEditorRow<T>, index: number) => ReactNode;
 }
 
@@ -206,6 +209,8 @@ export function SortableRecipeList<T>({
   onRemove,
   getText,
   isSection,
+  section,
+  error,
   children,
 }: SortableRecipeListProps<T>) {
   const [dragging, setDragging] = useState(false);
@@ -253,6 +258,8 @@ export function SortableRecipeList<T>({
     );
   }
 
+  const addInHeader = Boolean(section?.disclosure);
+
   function renderAddButton(add: () => string, label: string) {
     return (
       <Button
@@ -260,10 +267,14 @@ export function SortableRecipeList<T>({
         variant="secondary"
         size="sm"
         disabled={disabled || dragging}
-        className="min-h-11 w-full sm:w-auto"
+        className={cn("min-h-11", addInHeader ? "gap-1.5 border-transparent bg-secondary px-2 sm:px-3" : "w-full sm:w-auto")}
         onClick={() => {
           const id = add();
-          requestAnimationFrame(() => document.getElementById(id)?.focus());
+          requestAnimationFrame(() => {
+            const field = document.getElementById(id);
+            field?.focus({ preventScroll: addInHeader });
+            if (addInHeader) field?.scrollIntoView?.({ block: "nearest" });
+          });
         }}
       >
         <Plus className="size-4" aria-hidden="true" />
@@ -271,6 +282,39 @@ export function SortableRecipeList<T>({
       </Button>
     );
   }
+
+  const addActions = (
+    <div className={cn("flex flex-wrap", addInHeader ? "gap-1.5" : "gap-2")}>
+      {renderAddButton(onAdd, `Add ${kind}`)}
+      {onAddSection && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>{renderAddButton(onAddSection, "Add section")}</TooltipTrigger>
+            <TooltipContent>
+              Sections group ingredients under headings like Dough or Filling.
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+    </div>
+  );
+
+  const list = (
+    <>
+      <p className="text-meta leading-relaxed text-muted-foreground">
+        {sectionNumber > 0
+          ? "Drag rows or use the arrows. Ingredients belong to the section heading above them."
+          : "Hold the grip to drag, or use the arrows to reorder."}
+      </p>
+      <List
+        aria-label={kind === "ingredient" ? "Ingredients" : "Instructions"}
+        className="space-y-3"
+      >
+        {items.map(renderRow)}
+      </List>
+      {error && <p className="text-meta text-destructive">{error}</p>}
+    </>
+  );
 
   return (
     <DragDropProvider
@@ -290,30 +334,9 @@ export function SortableRecipeList<T>({
         if (source.index !== source.initialIndex) onMove(String(source.id), source.index);
       }}
     >
-      <p className="text-meta leading-relaxed text-muted-foreground">
-        {sectionNumber > 0
-          ? "Drag rows or use the arrows. Ingredients belong to the section heading above them."
-          : "Hold the grip to drag, or use the arrows to reorder."}
-      </p>
-      <List
-        aria-label={kind === "ingredient" ? "Ingredients" : "Instructions"}
-        className="space-y-3"
-      >
-        {items.map(renderRow)}
-      </List>
-      <div className="flex flex-wrap gap-2">
-        {renderAddButton(onAdd, `Add ${kind}`)}
-        {onAddSection && (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>{renderAddButton(onAddSection, "Add section")}</TooltipTrigger>
-              <TooltipContent>
-                Sections group ingredients under headings like Dough or Filling.
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-      </div>
+      {section
+        ? <RecipeEditorSection {...section} actions={addActions} dragging={dragging}>{list}</RecipeEditorSection>
+        : <>{list}{addActions}</>}
       <span
         role="status"
         aria-label={`${kind === "ingredient" ? "Ingredient" : "Step"} order`}

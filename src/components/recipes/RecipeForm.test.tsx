@@ -341,29 +341,51 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it("starts edit sections collapsed and expands each independently without changing create mode", async () => {
+it("starts only Recipe Info expanded and puts add actions in the open edit section headers", async () => {
   const user = userEvent.setup();
   renderForm("edit", initial);
 
   const ingredients = screen.getByRole("button", { name: "Ingredients, 2 ingredients" });
   const instructions = screen.getByRole("button", { name: "Instructions, 3 steps" });
+  const recipeInfo = screen.getByRole("button", { name: "Recipe Info" });
+  const additionalInfo = screen.getByRole("button", { name: "Additional Info" });
+  expect(recipeInfo.getAttribute("aria-expanded")).toBe("true");
+  expect(additionalInfo.getAttribute("aria-expanded")).toBe("false");
   expect(ingredients.getAttribute("aria-expanded")).toBe("false");
   expect(instructions.getAttribute("aria-expanded")).toBe("false");
   expect(document.getElementById(ingredients.getAttribute("aria-controls")!)?.hidden).toBe(true);
   expect(document.getElementById(instructions.getAttribute("aria-controls")!)?.hidden).toBe(true);
   expect(screen.queryByRole("list", { name: "Ingredients" })).toBeNull();
   expect(screen.queryByRole("list", { name: "Instructions" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add ingredient" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Search tags" })).toBeNull();
 
   await user.click(ingredients);
   expect(ingredients.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("list", { name: "Ingredients" })).toBeTruthy();
+  expect(ingredients.closest("header")?.contains(screen.getByRole("button", { name: "Add ingredient" }))).toBe(true);
+  expect(ingredients.closest("header")?.contains(screen.getByRole("button", { name: "Add section" }))).toBe(true);
   expect(instructions.getAttribute("aria-expanded")).toBe("false");
+  await user.click(instructions);
+  expect(instructions.closest("header")?.contains(screen.getByRole("button", { name: "Add step" }))).toBe(true);
+  await user.click(recipeInfo);
+  await user.click(additionalInfo);
+  expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Search tags" })).toBeTruthy();
+  const save = screen.getByRole("button", { name: "Save changes" });
+  const cancel = screen.getByRole("link", { name: "Cancel" });
+  expect(save.textContent).toBe("Save");
+  expect(cancel.getAttribute("href")).toBe("/recipes/recipe-123");
+  expect(cancel.nextElementSibling).toBe(save);
+  expect(screen.getByRole("group", { name: "Form actions" }).contains(cancel)).toBe(true);
 
   cleanup();
   renderForm("create", initial);
   expect(screen.getByRole("list", { name: "Ingredients" })).toBeTruthy();
   expect(screen.getByRole("list", { name: "Instructions" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Ingredients, 2 ingredients/ })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Search tags" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add ingredient" }).closest("header")).toBeNull();
 });
 
 it("keeps edits and row counts after collapsing, and saves closed sections", async () => {
@@ -402,6 +424,7 @@ it("opens a closed ingredient section and focuses the invalid field on save", as
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   expect(screen.getByRole("button", { name: "Ingredients, 1 ingredient" }).getAttribute("aria-expanded")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Quantity")));
+  expect(screen.getByRole("group", { name: "Form actions" }).contains(screen.getByRole("alert"))).toBe(true);
   expect(update).not.toHaveBeenCalled();
 });
 
@@ -420,15 +443,22 @@ it("opens sections with server-side field errors", async () => {
   update.mockResolvedValueOnce({
     data: undefined,
     error: { message: "Please review this recipe", fields: {
+      title: ["Check title"],
       ingredientsStructured: ["Check ingredients"],
       instructions: ["Check instructions"],
+      notes: ["Check notes"],
     } },
   });
   renderForm("edit");
 
+  await user.click(screen.getByRole("button", { name: "Recipe Info" }));
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Ingredients, 1 ingredient" }).getAttribute("aria-expanded")).toBe("true"));
   expect(screen.getByRole("button", { name: "Instructions, 1 step" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "Recipe Info" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "Additional Info" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Check title")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Title" })));
   expect(screen.getByText("Check instructions")).toBeTruthy();
 });
 
@@ -436,6 +466,7 @@ it.each<RecipeFormMode>(["create", "edit"])("stages a tag for %s without creatin
   const user = userEvent.setup();
   renderForm(mode);
 
+  if (mode === "edit") await user.click(screen.getByRole("button", { name: "Additional Info" }));
   await user.type(screen.getByRole("combobox", { name: "Search tags" }), "  Dinner  ");
   await user.click(screen.getByRole("option", { name: "Create “Dinner”" }));
   expect(screen.getByRole("button", { name: "Remove Dinner from recipe" }).getAttribute("aria-pressed")).toBe("true");
@@ -463,6 +494,7 @@ it("removes existing and staged tags from an edited recipe before saving", async
   render(<RecipeForm mode="edit" initial={{ ...validInitial, id: "recipe-123", tagIds: ["dinner"] }}
     allTags={[{ id: "dinner", name: "Dinner" }]} />);
 
+  await user.click(screen.getByRole("button", { name: "Additional Info" }));
   await user.type(screen.getByRole("combobox", { name: "Search tags" }), "Lunch");
   await user.click(screen.getByRole("option", { name: "Create “Lunch”" }));
   await user.click(screen.getByRole("button", { name: "Remove Dinner from recipe" }));
