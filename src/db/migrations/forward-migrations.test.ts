@@ -141,3 +141,33 @@ it("adds seeded categories without reclassifying existing expense items", () => 
   db.exec(seed!);
   expect(categories.all()).toEqual(seeded);
 });
+
+it("retains earlier expense records, categories, and assignment guards after the service migration", () => {
+  const migration = "0021_expense_service.sql";
+  const db = databaseBefore(migration);
+  db.exec(`
+    INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test');
+    INSERT INTO Expense (id, userId, status, transactionTotalMinor, businessTotalMinor)
+      VALUES ('purchase', 'cook', 'confirmed', 2500, 2500);
+    INSERT INTO ExpenseCategory (id, userId, name, normalizedName)
+      VALUES ('flour', 'cook', 'Flour', 'flour');
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, categoryId, lineTotalMinor)
+      VALUES ('line', 'purchase', 0, 'flour', 2500);
+    UPDATE ExpenseCategory SET archivedAt = 1 WHERE id = 'flour';
+  `);
+  const purchase = db.prepare("SELECT * FROM Expense").get();
+  const line = db.prepare("SELECT * FROM ExpenseItem").get();
+  const categories = db.prepare("SELECT * FROM ExpenseCategory ORDER BY id").all();
+
+  applyMigration(db, migration);
+
+  expect(db.prepare("SELECT * FROM Expense").get())
+    .toEqual({ ...purchase, revision: "", sharedAdjustments: null, reportedTotals: null });
+  expect(db.prepare("SELECT * FROM ExpenseItem").get())
+    .toEqual({ ...line, adjustments: null, allocatedTotalMinor: null, reportedLineTotalMinor: 2500 });
+  expect(db.prepare("SELECT * FROM ExpenseCategory ORDER BY id").all()).toEqual(categories);
+  expect(() => db.exec(`
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, categoryId) VALUES ('new', 'purchase', 1, 'flour')
+  `)).toThrow(/Expense category is unavailable/);
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
