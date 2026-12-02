@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { actions } from "astro:actions";
-import { EllipsisVertical } from "lucide-react";
+import { Copy, EllipsisVertical, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { runActionWithRecovery } from "@/lib/action-error";
@@ -9,13 +9,13 @@ export interface RecipeActionsProps {
   recipeId: string;
 }
 
-/** Detail-page recipe management actions, kept behind a compact More menu. */
 export default function RecipeActions({ recipeId }: RecipeActionsProps) {
   const [pending, setPending] = useState<"duplicate" | "delete" | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const editHref = `/recipes/${recipeId}/edit`;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -25,7 +25,12 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        if (menuRef.current?.contains(document.activeElement)) {
+          menuRef.current.querySelector("button")?.focus();
+        }
+      }
     }
 
     document.addEventListener("pointerdown", handlePointerDown);
@@ -74,9 +79,27 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
     });
   }
 
+  function openDeleteDialog() {
+    setMenuOpen(false);
+    setDeleteDialogOpen(true);
+  }
+
   return (
-    <div className="flex flex-col items-start gap-2">
-      <div ref={menuRef} className="relative">
+    <>
+      <div role="group" aria-label="Recipe actions" className="hidden items-center gap-2 lg:flex">
+        <Button variant="tertiary" size="sm" className="min-h-11" href={editHref}>
+          <Pencil className="size-4" aria-hidden="true" />
+          Edit
+        </Button>
+        <Button variant="tertiary" size="sm" className="min-h-11" onClick={handleDuplicate} disabled={pending !== null}>
+          <Copy className="size-4" aria-hidden="true" />
+          {pending === "duplicate" ? "Copying…" : "Duplicate"}
+        </Button>
+        <Button variant="danger" size="sm" className="min-h-11" onClick={openDeleteDialog} disabled={pending !== null}>
+          Delete
+        </Button>
+      </div>
+      <div ref={menuRef} className="relative lg:hidden">
         <Button
           variant="secondary"
           size="sm"
@@ -86,7 +109,7 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
           aria-haspopup="menu"
           aria-label="More recipe actions"
           title="More recipe actions"
-          className="h-8 w-8 p-0"
+          className="size-11 p-0"
         >
           <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -98,15 +121,7 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
           >
             <a
               role="menuitem"
-              href={`/meal-plan?addRecipe=${recipeId}`}
-              onClick={() => setMenuOpen(false)}
-              className="flex cursor-pointer whitespace-nowrap rounded px-3 py-2 text-sm text-popover-foreground hover:bg-accent"
-            >
-              Add to meal plan
-            </a>
-            <a
-              role="menuitem"
-              href={`/recipes/${recipeId}/edit`}
+              href={editHref}
               onClick={() => setMenuOpen(false)}
               className="flex cursor-pointer whitespace-nowrap rounded px-3 py-2 text-sm text-popover-foreground hover:bg-accent"
             >
@@ -125,10 +140,7 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
             <button
               type="button"
               role="menuitem"
-              onClick={() => {
-                setMenuOpen(false);
-                setDeleteDialogOpen(true);
-              }}
+              onClick={openDeleteDialog}
               disabled={pending !== null}
               className="flex w-full cursor-pointer whitespace-nowrap rounded px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-60"
             >
@@ -138,7 +150,7 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
         )}
       </div>
       {error && !deleteDialogOpen && (
-        <p role="alert" className="text-meta text-destructive">
+        <p role="alert" className="col-span-full mt-2 justify-self-end text-meta text-destructive">
           {error}
         </p>
       )}
@@ -153,6 +165,6 @@ export default function RecipeActions({ recipeId }: RecipeActionsProps) {
         error={error}
         onConfirm={handleDelete}
       />
-    </div>
+    </>
   );
 }

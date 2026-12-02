@@ -17,7 +17,7 @@ const hasEyebrow = Astro.slots.has("eyebrow");
     <div class="min-w-0 flex-1">
       <slot name="content" />
     </div>
-    <div class="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+    <div class="flex w-full shrink-0 flex-wrap items-center gap-2 empty:hidden sm:w-auto sm:justify-end">
       <slot name="actions" />
     </div>
   </div>
