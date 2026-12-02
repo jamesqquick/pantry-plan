@@ -108,6 +108,9 @@ it("assigns ingredients by list position as headers move, are renamed, and are r
   renderForm("create", initial);
 
   const addSection = screen.getByRole("button", { name: "Add section" });
+  await user.hover(addSection);
+  const tooltip = await screen.findByRole("tooltip", {}, { timeout: 2_000 });
+  expect(tooltip.textContent).toBe("Sections group ingredients under headings like Dough or Filling.");
   await user.click(addSection);
   const dough = screen.getByRole("textbox", { name: "Section 1 name" });
   await waitFor(() => expect(document.activeElement).toBe(dough));
@@ -600,8 +603,7 @@ it.each(["name", "quantity", "unit", "mapping"])("retains an added row containin
   } else if (field === "unit") {
     await selectUnit(user, "tsp", 1);
   } else {
-    await user.click(screen.getAllByRole("button", { name: "Choose an ingredient" })[1]);
-    await user.type(screen.getByPlaceholderText("Search catalog ingredients"), "flour");
+    await user.type(screen.getAllByRole("combobox", { name: "Catalog ingredient" })[1], "flour");
     await user.click(await screen.findByRole("option", { name: /Flour.*global/i }));
   }
   await user.click(screen.getByRole("button", { name: "Create recipe" }));
@@ -650,8 +652,8 @@ it.each<RecipeFormMode>(["create", "edit"])("keeps recipe line text and measurem
     ingredients: [{ ...validInitial.ingredients[0], quantityText: "" }],
   });
   if (mode === "edit") await user.click(screen.getByRole("button", { name: /Ingredients, 1 ingredient/ }));
-  await user.click(screen.getByRole("button", { name: "Choose an ingredient" }));
-  await user.type(screen.getByPlaceholderText("Search catalog ingredients"), "flour");
+  const mapper = screen.getByRole("combobox", { name: "Catalog ingredient" });
+  await user.type(mapper, "flour");
   await user.click(await screen.findByRole("option", { name: /Flour.*global/i }));
   expect(screen.getByLabelText("Ingredient name")).toHaveProperty("value", "flour");
   expect(screen.getByLabelText("Quantity")).toHaveProperty("value", "");
@@ -662,7 +664,8 @@ it.each<RecipeFormMode>(["create", "edit"])("keeps recipe line text and measurem
   const action = mode === "create" ? create : update;
   expect(action).not.toHaveBeenCalled();
 
-  await user.click(screen.getByRole("button", { name: "Flour" }));
+  expect(mapper).toHaveProperty("value", "Flour");
+  await user.click(mapper);
   await user.click(screen.getByRole("button", { name: "Clear mapping" }));
   expect(screen.getByLabelText("Ingredient name")).toHaveProperty("value", "flour");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -681,14 +684,69 @@ it("maps an existing recipe line inline without changing its text, quantity, or 
   renderForm("edit", validInitial);
 
   await user.click(screen.getByRole("button", { name: /Ingredients, 1 ingredient/ }));
-  await user.click(screen.getByRole("button", { name: "Choose an ingredient" }));
-  await user.type(screen.getByPlaceholderText("Search catalog ingredients"), "flour");
-  await user.click(await screen.findByRole("option", { name: /Flour.*global/i }));
+  const mapper = screen.getByRole("combobox", { name: "Catalog ingredient" });
+  expect(mapper.getAttribute("placeholder")).toBe("Choose an ingredient");
+  expect(mapper.getAttribute("aria-expanded")).toBe("false");
+  await user.click(mapper);
+  expect(document.activeElement).toBe(mapper);
+  await user.click(screen.getByText("Search your catalog by ingredient name."));
+  expect(document.activeElement).toBe(mapper);
+  expect(screen.queryByPlaceholderText("Search catalog ingredients")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+
+  await user.type(mapper, "flour");
+  const option = await screen.findByRole("option", { name: /Flour.*global/i });
+  expect(screen.queryByText("Search your catalog by ingredient name.")).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(mapper.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(mapper);
+  await user.keyboard("{ArrowDown}");
+  await screen.findByRole("option", { name: /Flour.*global/i });
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  await user.keyboard("{Enter}");
+  expect(mapper).toHaveProperty("value", "flour");
+  expect(mapper.getAttribute("aria-expanded")).toBe("true");
+  await user.keyboard("{ArrowDown}");
+  expect(mapper.getAttribute("aria-activedescendant")).toBe(option.id);
+  await user.keyboard("{Enter}");
+  expect(mapper).toHaveProperty("value", "Flour");
+  expect(mapper.getAttribute("aria-expanded")).toBe("false");
+  expect(update).not.toHaveBeenCalled();
+
+  await user.tab({ shift: true });
+  await user.tab();
+  expect(document.activeElement).toBe(mapper);
+  expect(screen.getByText("Search your catalog by ingredient name.")).toBeTruthy();
+  const currentMapping = screen.getByText("Current mapping: Flour");
+  expect(document.getElementById(mapper.getAttribute("aria-describedby")!)?.contains(currentMapping)).toBe(true);
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Clear mapping" }));
+  await user.tab();
+  expect(mapper.getAttribute("aria-expanded")).toBe("false");
+  expect(mapper).toHaveProperty("value", "Flour");
   await user.click(screen.getByRole("button", { name: "Save changes" }));
 
   expect(update.mock.calls[0][0].ingredientsStructured[0]).toMatchObject({
     ingredientId: "ingredient-flour", quantity: 2, unit: "CUP", rawText: " 2 cups flour ", displayText: "flour",
   });
+});
+
+it("ignores a late catalog search response after the query changes", async () => {
+  const user = userEvent.setup();
+  const olderSearch = Promise.withResolvers<{ data: []; error: undefined }>();
+  searchForPicker.mockReturnValueOnce(olderSearch.promise);
+  renderForm();
+  const mapper = screen.getByRole("combobox", { name: "Catalog ingredient" });
+
+  await user.type(mapper, "salt");
+  await waitFor(() => expect(searchForPicker).toHaveBeenCalledWith({ query: "salt" }));
+  await user.clear(mapper);
+  await user.type(mapper, "flour");
+  await screen.findByRole("option", { name: /Flour.*global/i });
+
+  await act(async () => olderSearch.resolve({ data: [], error: undefined }));
+  expect(screen.getByRole("option", { name: /Flour.*global/i })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: /Add .* to catalog/i })).toBeNull();
 });
 
 it("ignores only the blank added row and preserves explicit zero, count, and decimal measurements", async () => {
@@ -772,21 +830,20 @@ describe("RecipeForm ordering", () => {
     render(<RecipeForm mode="edit" initial={initial} allTags={[]} />);
     await user.click(screen.getByRole("button", { name: /Ingredients, 2 ingredients/ }));
     const eggsRow = screen.getByRole("textbox", { name: "Ingredient 2 name" }).closest("li")!;
-    const mapper = within(eggsRow).getByRole("button", { name: "Eggs" });
-    await user.click(mapper);
-    const search = screen.getByPlaceholderText("Search catalog ingredients");
-    await user.type(search, "duck");
+    const mapper = within(eggsRow).getByRole("combobox", { name: "Catalog ingredient" });
+    expect(mapper).toHaveProperty("value", "Eggs");
+    await user.type(mapper, "duck");
     await waitFor(() => expect(searchForPicker).toHaveBeenCalledWith({ query: "duck" }));
     await within(eggsRow).findByRole("option", { name: /Duck eggs/ });
 
     await user.click(screen.getByRole("button", { name: "Move ingredient 2 up" }));
-    const mapperAfterMove = within(eggsRow).getByRole("button", { name: "Eggs" });
+    const mapperAfterMove = within(eggsRow).getByRole("combobox", { name: "Catalog ingredient" });
     if (mapperAfterMove.getAttribute("aria-expanded") !== "true") {
       await user.click(mapperAfterMove);
     }
 
     expect(mapperAfterMove).toBe(mapper);
-    expect(screen.getByPlaceholderText("Search catalog ingredients")).toHaveProperty("value", "duck");
+    expect(mapperAfterMove).toHaveProperty("value", "duck");
     await user.click(await within(eggsRow).findByRole("option", { name: /Duck eggs/ }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -839,13 +896,13 @@ it("stages a new catalog ingredient while preserving the editable recipe line", 
   });
   const row = screen.getByRole("textbox", { name: "Ingredient 1 name" }).closest("li")!;
 
-  await user.click(within(row).getByRole("button", { name: "Choose an ingredient" }));
-  await user.type(screen.getByPlaceholderText("Search catalog ingredients"), "Wild fennel");
+  const mapper = within(row).getByRole("combobox", { name: "Catalog ingredient" });
+  await user.type(mapper, "Wild fennel");
   await user.click(await screen.findByRole("option", { name: /Add .*Wild fennel.*catalog/i }));
 
   expect(within(row).getByRole("textbox", { name: "Ingredient 1 name" })).toHaveProperty("value", "wild fennel");
   expect(within(row).getByText("New")).toBeTruthy();
-  expect(within(row).getByRole("button", { name: /Wild fennel, new catalog ingredient/i })).toBeTruthy();
+  expect(mapper).toHaveProperty("value", "Wild fennel");
 
   await user.click(screen.getByRole("button", { name: "Create recipe" }));
 
@@ -870,6 +927,30 @@ it("explains how catalog ingredient mapping works", async () => {
   expect(tooltip.textContent).toBe(
     "Link this recipe line to a catalog item to combine matching shopping-list items, convert units, and estimate cost.",
   );
+});
+
+it.each(["click", "tap"] as const)("toggles catalog ingredient help on %s", async (interaction) => {
+  const user = userEvent.setup({ skipHover: true });
+  renderForm();
+  const help = screen.getByRole("button", { name: "About catalog ingredients" });
+
+  const activateHelp = () => interaction === "tap"
+    ? user.pointer({ keys: "[TouchA]", target: help })
+    : user.click(help);
+  await activateHelp();
+  expect(help.getAttribute("aria-describedby")).toBe((await screen.findByRole("tooltip")).id);
+
+  await activateHelp();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  await activateHelp();
+  expect(await screen.findByRole("tooltip")).toBeTruthy();
+  if (interaction === "tap") {
+    await user.pointer({ keys: "[TouchA]", target: screen.getByLabelText("Ingredient name") });
+  } else {
+    await user.keyboard("{Escape}");
+  }
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 it("preserves imported small quantities when submitting an unrelated title edit", async () => {

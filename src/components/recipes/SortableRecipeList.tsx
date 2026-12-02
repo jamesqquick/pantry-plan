@@ -12,6 +12,7 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
 import type { RecipeEditorRow } from "./useRecipeEditorRows";
 
@@ -302,7 +303,16 @@ export function SortableRecipeList<T>({
       </List>
       <div className="flex flex-wrap gap-2">
         {renderAddButton(onAdd, `Add ${kind}`)}
-        {onAddSection && renderAddButton(onAddSection, "Add section")}
+        {onAddSection && (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>{renderAddButton(onAddSection, "Add section")}</TooltipTrigger>
+              <TooltipContent>
+                Sections group ingredients under headings like Dough or Filling.
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
       </div>
       <span
         role="status"

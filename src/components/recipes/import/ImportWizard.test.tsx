@@ -125,8 +125,10 @@ describe("unified recipe creation", () => {
     expect(screen.getByLabelText("Step 1")).toHaveProperty("value", "Boil water.");
     expect(screen.getAllByLabelText("Quantity")[0]).toHaveProperty("value", "0.015625");
     expect(screen.getAllByLabelText("Ingredient name")[1]).toHaveProperty("value", "flour");
-    expect(screen.getByRole("button", { name: "Flour" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Salt, new catalog ingredient" })).toBeTruthy();
+    const catalogFields = screen.getAllByRole("combobox", { name: "Catalog ingredient" });
+    expect(catalogFields[1]).toHaveProperty("value", "Flour");
+    expect(catalogFields[2]).toHaveProperty("value", "Salt");
+    expect(catalogFields[2].getAttribute("aria-describedby")).toBe(screen.getByText("New").id);
     expect(screen.getAllByLabelText("Quantity")[2]).toHaveProperty("value", "");
 
     await user.click(screen.getByRole("button", { name: "Remove ingredient 3" }));
