@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { actions } from "astro:actions";
+import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
 export function ChangePasswordForm() {
@@ -132,14 +133,13 @@ export function ChangePasswordForm() {
           />
         </div>
 
-        <button
+        <Button
           type="submit"
           disabled={pending || !canSubmit}
           aria-busy={pending}
-          className="btn-primary cursor-pointer"
         >
           {pending ? "Changing password…" : "Change password"}
-        </button>
+        </Button>
       </form>
 
       {/* Inline error */}

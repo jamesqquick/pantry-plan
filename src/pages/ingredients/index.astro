@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { and, asc, count, eq, isNull, like, or } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
 import IngredientList from "@/components/ingredients/IngredientList";
 import { createDb, ingredient, ingredientCategory } from "@/db";
 
@@ -80,7 +81,7 @@ const categoryNames = categories.map((c) => c.name);
           Browse the shared catalog or manage your own custom ingredients.
         </p>
       </div>
-      <a slot="actions" href="/ingredients/new" class="btn-primary shrink-0 gap-2">
+      <a slot="actions" href="/ingredients/new" class={buttonClasses({ className: "shrink-0" })}>
         {/* Lucide Plus */}
         <svg
           xmlns="http://www.w3.org/2000/svg"

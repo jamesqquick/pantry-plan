@@ -1,4 +1,6 @@
 ---
+import { buttonClasses } from "@/components/ui/button-styles";
+
 interface Props {
   placement: "header" | "footer";
 }
@@ -10,7 +12,7 @@ const isSignedIn = Boolean(Astro.locals.session);
 <a
   href={isSignedIn ? "/recipes" : "/register"}
   data-cta-placement={placement}
-  class="btn-primary min-h-11! whitespace-nowrap"
+  class={buttonClasses({ className: "min-h-11" })}
 >
   {isSignedIn ? "My recipes" : "Get started"}
 </a>

@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "./BaseLayout.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
 
 interface Props {
   heading: string;
@@ -27,7 +28,7 @@ const informationLinks = [
           <img src="/favicon.svg" width="32" height="32" alt="" />
           <span>Quick Pantry</span>
         </a>
-        <a href="/login" class="btn-secondary min-h-11">Sign in</a>
+        <a href="/login" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Sign in</a>
       </div>
     </header>
 

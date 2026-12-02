@@ -4,6 +4,7 @@ import { and, asc, count, eq, like, or } from "drizzle-orm";
 import { createDb, material } from "@/db";
 import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
 import { MATERIAL_CATEGORIES, formatMaterialUnit, formatMaterialUnitCost, materialUnitCost } from "@/features/materials/materials";
 import { formatDollars } from "@/lib/money";
 export const prerender = false;
@@ -36,7 +37,7 @@ function pageHref(next: number) {
         <h1 class="font-display text-5xl tracking-tight sm:text-6xl">Materials</h1>
         <p class="text-body text-muted-foreground">The boxes, bags, and finishing touches that go into every order.</p>
       </div>
-      <a slot="actions" href="/materials/new" class="btn-primary shrink-0">+ New material</a>
+      <a slot="actions" href="/materials/new" class={buttonClasses({ className: "shrink-0" })}>+ New material</a>
     </PageHeader>
 
     <form method="get" class="flex flex-col gap-3 sm:flex-row sm:items-end" role="search" aria-label="Filter materials">
@@ -51,7 +52,7 @@ function pageHref(next: number) {
           {MATERIAL_CATEGORIES.map((item) => <option value={item} selected={item === category}>{item}</option>)}
         </select>
       </div>
-      <button type="submit" class="btn-secondary min-h-11">Filter</button>
+      <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Filter</button>
       {(search || category) && <a href="/materials" class="btn-ghost min-h-11">Clear filters</a>}
     </form>
 
@@ -72,18 +73,18 @@ function pageHref(next: number) {
             {formatDollars(item.packagePriceCents)} / {item.packageQuantity} {formatMaterialUnit(item.usageUnit, item.packageQuantity)}
           </div>
           <div class="min-w-0 break-words text-sm tabular-nums"><span class="text-muted-foreground lg:hidden">Unit cost: </span>{formatMaterialUnitCost(materialUnitCost(item))} / {formatMaterialUnit(item.usageUnit)}</div>
-          <a href={`/materials/${item.id}/edit`} class="btn-secondary min-h-11 justify-self-start">Edit<span class="sr-only"> {item.name}</span></a>
+          <a href={`/materials/${item.id}/edit`} class={buttonClasses({ variant: "secondary", className: "min-h-11 justify-self-start" })}>Edit<span class="sr-only"> {item.name}</span></a>
         </li>)}
       </ul>
       {totalPages > 1 && <nav aria-label="Materials pages" class="mt-5 flex flex-wrap items-center gap-4 text-sm">
-        {page > 1 && <a href={pageHref(page - 1)} class="btn-secondary">Previous</a>}
+        {page > 1 && <a href={pageHref(page - 1)} class={buttonClasses({ variant: "secondary" })}>Previous</a>}
         <span>Page {page} of {totalPages}</span>
-        {page < totalPages && <a href={pageHref(page + 1)} class="btn-secondary">Next</a>}
+        {page < totalPages && <a href={pageHref(page + 1)} class={buttonClasses({ variant: "secondary" })}>Next</a>}
       </nav>}
     </section> : <section class="space-y-3 rounded-xl border border-dashed border-border p-8 text-center">
       <h2 class="font-display text-2xl">{search || category || page > 1 ? "No matching materials" : "Small supplies count, too."}</h2>
       <p class="text-body text-muted-foreground">{search || category || page > 1 ? "Try a different name, supplier, or category." : "Track boxes by count, ribbon by length, wrap by area, or fill by weight."}</p>
-      <a href={search || category || page > 1 ? "/materials" : "/materials/new"} class="btn-secondary">{search || category || page > 1 ? "Clear filters" : "Add your first material"}</a>
+      <a href={search || category || page > 1 ? "/materials" : "/materials/new"} class={buttonClasses({ variant: "secondary" })}>{search || category || page > 1 ? "Clear filters" : "Add your first material"}</a>
     </section>}
     <p class="max-w-prose text-sm text-muted-foreground">Keep different sizes as separate materials, like 8-inch and 10-inch cake boards. All prices are in USD.</p>
   </div>
