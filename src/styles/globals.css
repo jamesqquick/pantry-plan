@@ -289,23 +289,6 @@
     background: var(--card);
   }
 
-  a.mobile-action-control {
-    display: inline-flex;
-    min-height: 2.75rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25rem;
-    border-radius: 999px;
-    padding: 0.5rem 0.75rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-    line-height: 1.25rem;
-    text-decoration: none;
-    color: var(--foreground);
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-
   button.mobile-action-control {
     border-radius: var(--radius-input);
   }
