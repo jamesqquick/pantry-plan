@@ -100,39 +100,31 @@ const steps = instructions.map((instruction) => instruction.text);
     ingredients={ingredients}
     instructions={steps}
   >
-    <nav slot="eyebrow" class="text-sm" aria-label="Breadcrumb">
-      <a
-        href="/recipes"
-        class="mobile-action-control inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          class="h-3.5 w-3.5"
-          aria-hidden="true"
+    <div slot="eyebrow" class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2">
+      <nav class="text-sm" aria-label="Breadcrumb">
+        <a
+          href="/recipes"
+          class="mobile-action-control inline-flex min-h-11 items-center gap-1 whitespace-nowrap text-muted-foreground hover:text-foreground"
         >
-          <path d="m15 18-6-6 6-6"></path>
-        </svg>
-        All recipes
-      </a>
-    </nav>
-
-    <Fragment slot="tags">
-      {tags.length > 0 && (
-        <div class="flex flex-wrap gap-1.5">
-          {tags.map((t) => <TagBadge name={t.name} />)}
-        </div>
-      )}
-    </Fragment>
-
-    <div slot="actions" class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="h-3.5 w-3.5"
+            aria-hidden="true"
+          >
+            <path d="m15 18-6-6 6-6"></path>
+          </svg>
+          All recipes
+        </a>
+      </nav>
       <RecipeCookMode
         client:load
+        showTriggerIcon={false}
         reviewQuantitiesHref={`/recipes/${r.id}/edit#recipe-ingredients`}
         title={r.title}
         meta={timing}
@@ -141,6 +133,14 @@ const steps = instructions.map((instruction) => instruction.text);
       />
       <RecipeActions client:load recipeId={r.id} />
     </div>
+
+    <Fragment slot="tags">
+      {tags.length > 0 && (
+        <div class="flex flex-wrap gap-1.5">
+          {tags.map((t) => <TagBadge name={t.name} />)}
+        </div>
+      )}
+    </Fragment>
 
     <Fragment slot="ingredients-meta">
       {ingredients.length > 0 && (

@@ -20,6 +20,7 @@ interface RecipeMetaItem {
 
 interface RecipeCookModeProps {
   reviewQuantitiesHref?: string;
+  showTriggerIcon?: boolean;
   title: string;
   meta: RecipeMetaItem[];
   ingredients: RecipeIngredientForScaling[];
@@ -28,6 +29,7 @@ interface RecipeCookModeProps {
 
 export function RecipeCookMode({
   reviewQuantitiesHref,
+  showTriggerIcon = true,
   title,
   meta,
   ingredients,
@@ -321,7 +323,7 @@ export function RecipeCookMode({
     >
       <DialogPrimitive.Trigger asChild>
         <Button variant="primary" size="sm" className="min-h-11 gap-1.5">
-          <ChefHat className="h-3.5 w-3.5" aria-hidden="true" />
+          {showTriggerIcon && <ChefHat className="h-3.5 w-3.5" aria-hidden="true" />}
           Cook mode
         </Button>
       </DialogPrimitive.Trigger>

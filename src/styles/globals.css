@@ -380,7 +380,7 @@
 
 /* Paper pill with an ink outline and the same press behaviour. */
 .btn-secondary {
-  background: var(--card);
+  background: var(--background);
   color: var(--foreground);
   border: 1.5px solid var(--outline-strong);
   box-shadow: 0 3px 0 var(--outline-strong);
