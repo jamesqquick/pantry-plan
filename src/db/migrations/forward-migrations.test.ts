@@ -80,3 +80,34 @@ it("keeps existing and new recipes private and reserves assigned slugs after unp
   expect(() => db.exec("UPDATE Recipe SET publicSlug = 'soup-slug' WHERE id = 'new'"))
     .toThrow(/UNIQUE constraint failed: Recipe.publicSlug/);
 });
+
+it("adds empty expense tables without changing existing accounts or costing data", () => {
+  const migration = "0019_expenses.sql";
+  const db = databaseBefore(migration);
+  db.exec(`
+    INSERT INTO user (id, name, email, createdAt, updatedAt) VALUES
+      ('cook', 'Cook', 'cook@example.test', 1, 1);
+    INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit, estimatedCentsPerBasisUnit)
+      VALUES ('flour', 'cook', 'Flour', 'flour', 'G', 0.3995);
+    INSERT INTO Material (id, userId, name, category, usageUnit, packageQuantity, packagePriceCents)
+      VALUES ('box', 'cook', 'Box', 'packaging', 'each', 10, 2500);
+    INSERT INTO Recipe (id, userId, title) VALUES ('bread', 'cook', 'Bread');
+    INSERT INTO RecipeIngredient (id, recipeId, ingredientId, displayText, rawText, quantity, unit, sortOrder)
+      VALUES ('recipe-flour', 'bread', 'flour', '500 g flour', '500 g flour', 500, 'G', 0);
+    INSERT INTO "Order" (id, userId, totalCostCents) VALUES ('order', 'cook', 1175);
+    INSERT INTO OrderItem (id, orderId, recipeId, batches) VALUES ('order-bread', 'order', 'bread', 2);
+    INSERT INTO OrderMaterial (id, orderId, materialId, name, usageUnit, unitCostCents, quantity)
+      VALUES ('order-box', 'order', 'box', 'Box', 'each', 250, 2);
+  `);
+  const queries = [
+    "user", "Ingredient", "Material", "Recipe", "RecipeIngredient", "Order", "OrderItem", "OrderMaterial",
+  ].map((table) => db.prepare(`SELECT * FROM "${table}" ORDER BY id`));
+  const existingRows = queries.map((query) => query.all());
+
+  applyMigration(db, migration);
+
+  expect(queries.map((query) => query.all())).toEqual(existingRows);
+  expect(db.prepare("SELECT * FROM Expense").all()).toEqual([]);
+  expect(db.prepare("SELECT * FROM ExpenseItem").all()).toEqual([]);
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});

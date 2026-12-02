@@ -134,6 +134,13 @@
       "when": 1796155359843,
       "tag": "0018_recipe_ingredient_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796244636635,
+      "tag": "0019_expenses",
+      "breakpoints": true
     }
   ]
 }
