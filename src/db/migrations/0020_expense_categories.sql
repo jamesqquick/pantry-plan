@@ -27,6 +27,7 @@ INSERT INTO `ExpenseCategory` (`id`, `name`, `normalizedName`) VALUES
   ('default-other', 'Other', 'other')
 ON CONFLICT (`id`) DO NOTHING;
 --> statement-breakpoint
+-- Recreate both assignment triggers if a later migration rebuilds ExpenseItem.
 CREATE TRIGGER `ExpenseItem_validate_category_insert`
 BEFORE INSERT ON `ExpenseItem`
 WHEN NEW.categoryId IS NOT NULL AND NOT EXISTS (

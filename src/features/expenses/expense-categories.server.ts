@@ -4,8 +4,12 @@ import { expenseCategory, type Db } from "@/db";
 
 const categoryName = z.string().max(256)
   .transform((name) => name.normalize("NFC").replace(/\s+/gu, " ").trim())
-  .pipe(z.string().min(1).max(80));
+  .pipe(z.string().max(80).regex(
+    /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}]/u,
+    "Enter a visible category name.",
+  ));
 const categoryId = z.string().min(1).max(100);
+const listOptions = z.object({ includeArchived: z.boolean().default(false) });
 
 export class ExpenseCategoryError extends Error {
   constructor(readonly code: "name_taken" | "not_found") {
@@ -14,7 +18,8 @@ export class ExpenseCategoryError extends Error {
   }
 }
 
-export function listExpenseCategories(db: Db, userId: string, { includeArchived = false } = {}) {
+export function listExpenseCategories(db: Db, userId: string, options: z.input<typeof listOptions> = {}) {
+  const { includeArchived } = listOptions.parse(options);
   return db.select().from(expenseCategory).where(and(
     or(isNull(expenseCategory.userId), eq(expenseCategory.userId, userId)),
     includeArchived ? undefined : isNull(expenseCategory.archivedAt),

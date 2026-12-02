@@ -31,6 +31,8 @@ it("shares stable read-only defaults and keeps custom categories account-scoped"
   const fixed = defaults.find(({ id }) => id === "default-ingredients");
   expect(fixed).toMatchObject({ userId: null, name: "Ingredients", archivedAt: null });
   expect(await listExpenseCategories(db, "other")).toEqual(defaults);
+  expect(() => listExpenseCategories(db, "cook", { includeArchived: "false" as unknown as boolean }))
+    .toThrow();
 
   const custom = await createExpenseCategory(db, "cook", "Market fees");
   expect(await listExpenseCategories(db, "cook")).toContainEqual(custom);
@@ -45,6 +47,8 @@ it("shares stable read-only defaults and keeps custom categories account-scoped"
 it("validates names and enforces normalized uniqueness across concurrent writes", async () => {
   const { db } = test;
   await expect(createExpenseCategory(db, "cook", " \t ")).rejects.toThrow();
+  await expect(createExpenseCategory(db, "cook", " \u200B \u200D "))
+    .rejects.toThrow("Enter a visible category name.");
   await expect(createExpenseCategory(db, "cook", "ＥＱＵＩＰＭＥＮＴ")).rejects.toMatchObject({ code: "name_taken" });
   const results = await Promise.allSettled([
     createExpenseCategory(db, "cook", "  Farm \t Stand  "),
