@@ -1,6 +1,6 @@
 import { ActionError, defineAction } from "astro:actions";
 import { createId } from "@paralleldrive/cuid2";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import {
@@ -73,8 +73,11 @@ const recipeEditorIngredientSchema = setRecipeIngredientsSchema.shape.items.elem
 type RecipeEditorIngredientInput = z.infer<typeof recipeEditorIngredientSchema>;
 type ResolvedRecipeIngredientInput = Omit<
   RecipeEditorIngredientInput,
-  "createIngredientName" | "createPersonalIngredient"
->;
+  "createIngredientName" | "createPersonalIngredient" | "ingredientId"
+> & { ingredientId?: string | SQL };
+
+// A staged ingredient ID lookup can bind both the owner and normalized name.
+const RECIPE_INGREDIENT_INSERT_PARAMS_PER_ROW = 10;
 
 const recipeCreateInputSchema = recipeCreateSchema.extend({
   ingredientsStructured: z
@@ -203,7 +206,7 @@ async function resolveRecipeIngredientCreates(
       costBasisUnit: "G" as const,
     }];
   });
-  const newIngredientIds = new Map(newIngredients.map((row) => [row.normalizedName, row.id]));
+  const newIngredientNames = new Set(newIngredients.map((row) => row.normalizedName));
 
   const resolvedItems = items.map((item): ResolvedRecipeIngredientInput => {
     const { createIngredientName, createPersonalIngredient, ...resolvedItem } = item;
@@ -211,8 +214,14 @@ async function resolveRecipeIngredientCreates(
 
     const normalizedName = normalizeIngredientName(createIngredientName);
     const preferredId = preferredIngredients.get(normalizedName)?.id;
-    const newId = newIngredientIds.get(normalizedName);
-    const ingredientId = createPersonalIngredient ? newId ?? preferredId : preferredId ?? newId;
+    // Resolve newly staged IDs inside the batch so concurrent saves can reuse
+    // whichever personal ingredient was inserted first.
+    const ingredientId = newIngredientNames.has(normalizedName) && (createPersonalIngredient || !preferredId)
+      ? sql`(${db.select({ id: ingredient.id }).from(ingredient).where(and(
+          eq(ingredient.userId, userId),
+          eq(ingredient.normalizedName, normalizedName),
+        ))})`
+      : preferredId;
     if (!ingredientId) {
       throw new ActionError({
         code: "INTERNAL_SERVER_ERROR",
@@ -227,7 +236,9 @@ async function resolveRecipeIngredientCreates(
     insertStatements: chunkRows(
       newIngredients,
       NEW_INGREDIENT_INSERT_PARAMS_PER_ROW,
-    ).map((rows) => db.insert(ingredient).values(rows)),
+    ).map((rows) => db.insert(ingredient).values(rows).onConflictDoNothing({
+      target: [ingredient.userId, ingredient.normalizedName],
+    })),
   };
 }
 
@@ -280,7 +291,7 @@ export const recipes = {
       const recipeId = createId();
 
       // Chunk bulk inserts to stay under D1's bound-parameter cap.
-      // Param counts incl. cuid id: instruction=4, ingredient=9, tag=3.
+      // Param counts incl. cuid id: instruction=4, ingredient<=10, tag=3.
       const instructionRows = input.instructions.map((text, sortOrder) => ({
         recipeId,
         sortOrder,
@@ -318,7 +329,7 @@ export const recipes = {
         ...chunkRows(instructionRows, 4).map((chunk) =>
           db.insert(recipeInstruction).values(chunk)
         ),
-        ...chunkRows(ingredientRows, 9).map((chunk) =>
+        ...chunkRows(ingredientRows, RECIPE_INGREDIENT_INSERT_PARAMS_PER_ROW).map((chunk) =>
           db.insert(recipeIngredient).values(chunk)
         ),
         ...chunkRows(tagRows, 3).map((chunk) => db.insert(recipeTag).values(chunk)),
@@ -466,7 +477,7 @@ export const recipes = {
           sectionName: item.sectionName ?? null,
           sortOrder: item.sortOrder,
         }));
-        for (const chunk of chunkRows(ingredientRows, 9)) {
+        for (const chunk of chunkRows(ingredientRows, RECIPE_INGREDIENT_INSERT_PARAMS_PER_ROW)) {
           statements.push(db.insert(recipeIngredient).values(chunk));
         }
       }

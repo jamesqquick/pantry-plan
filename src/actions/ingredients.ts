@@ -399,7 +399,7 @@ export const ingredients = {
 
   /**
    * Ingredient picker — searches both global and user-owned. Empty query = [].
-   * Prefers user-owned first (userId DESC puts nulls last).
+   * Exact normalized matches come first, with user-owned rows before global rows.
    */
   searchForPicker: defineAction({
     input: z.object({ query: ingredientSearchQuerySchema }),
@@ -423,13 +423,13 @@ export const ingredients = {
             or(
               like(ingredient.name, `%${query}%`),
               like(ingredient.normalizedName, `%${query}%`),
-              and(eq(ingredient.userId, user.id), exactName),
+              exactName,
             )
           )
         )
         // user-owned first: in SQLite NULLs sort before non-NULLs in ASC,
         // so DESC puts non-NULL userId (user-owned) first, NULLs (global) last.
-        .orderBy(desc(ingredient.userId), desc(exactName), asc(ingredient.normalizedName))
+        .orderBy(desc(exactName), desc(ingredient.userId), asc(ingredient.normalizedName))
         .limit(PICKER_SEARCH_TAKE);
 
       return rows.map((r) => ({

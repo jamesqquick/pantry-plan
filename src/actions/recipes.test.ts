@@ -441,6 +441,28 @@ describe.each(["create", "update"] as const)("atomic recipe %s", (method) => {
     ]);
   });
 
+  it("links the personal ingredient if another save creates it before the batch runs", async () => {
+    const input: SubmittedRecipe = submittedRecipe();
+    input.ingredientsStructured[0] = {
+      ...input.ingredientsStructured[0]!,
+      ingredientId: "",
+      createIngredientName: "Cocoa Powder",
+      createPersonalIngredient: true,
+    };
+    const batch = test.binding.batch.bind(test.binding);
+    vi.spyOn(test.binding, "batch").mockImplementationOnce((statements) => {
+      test.sqlite.exec(`INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit)
+        VALUES ('winning-cocoa', 'cook', 'Cocoa Powder', 'cocoa powder', 'G')`);
+      return batch(statements);
+    });
+
+    const result = await mutate(method, input);
+
+    expect(test.sqlite.prepare(
+      "SELECT ingredientId FROM RecipeIngredient WHERE recipeId = ? AND sortOrder = 0",
+    ).get(result.id)).toEqual({ ingredientId: "winning-cocoa" });
+  });
+
   it("does not submit any writes when validation reads time out", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => {});
