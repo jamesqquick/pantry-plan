@@ -47,31 +47,28 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
       </section>
     ) : (
       <ul aria-label="Recent expenses" role="list" class="space-y-3">
-        {expenses.map(({ merchant, purchaseDate, status, source, transactionTotalMinor, businessTotalMinor }) => (
-          <li class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 rounded-lg border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,0.5fr)_minmax(8rem,0.5fr)] sm:gap-5">
-            <div class="min-w-0">
-              <p class="break-words font-medium text-card-foreground">{merchant || "Merchant not entered"}</p>
-              {(status === "draft" || source === "receipt") && (
-                <p class="mt-1 text-meta text-muted-foreground">
-                  {status === "draft" ? (source === "receipt" ? "Receipt draft" : "Draft") : "Receipt"}
+        {expenses.map(({ id, merchant, purchaseDate, status, source, transactionTotalMinor }) => (
+          <li>
+            <a href={`/expenses/${encodeURIComponent(id)}`} class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-lg border border-border bg-card p-4 hover:border-input hover:bg-primary/5">
+              <div class="min-w-0">
+                <p class="break-words font-medium text-card-foreground">{merchant || "Merchant not entered"}</p>
+                <p class="mt-1 text-sm text-muted-foreground">
+                  {purchaseDate ? (
+                    <time datetime={purchaseDate}>{dateFormatter.format(new Date(`${purchaseDate}T00:00:00Z`))}</time>
+                  ) : "Date not entered"}
                 </p>
-              )}
-            </div>
-            <p class="col-start-1 row-start-2 text-sm text-muted-foreground sm:col-start-2 sm:row-start-1">
-              {purchaseDate ? (
-                <time datetime={purchaseDate}>{dateFormatter.format(new Date(`${purchaseDate}T00:00:00Z`))}</time>
-              ) : "Date not entered"}
-            </p>
-            <div class="col-start-2 row-span-2 row-start-1 min-w-0 text-right tabular-nums sm:col-start-3 sm:row-span-1">
-              <p class="break-all text-sm font-medium text-card-foreground">
+                {(status === "draft" || source === "receipt") && (
+                  <p class="mt-1 text-meta text-muted-foreground">
+                    {status === "draft" ? (source === "receipt" ? "Receipt draft" : "Draft") : "Receipt"}
+                  </p>
+                )}
+              </div>
+              <p class="text-right text-sm font-medium tabular-nums text-card-foreground">
                 {transactionTotalMinor === null ? "Total pending" : (
                   <><span class="sr-only">Total: </span>{formatDollars(transactionTotalMinor)}</>
                 )}
               </p>
-              {businessTotalMinor !== null && businessTotalMinor !== transactionTotalMinor && (
-                <p class="mt-1 break-words text-meta text-muted-foreground">Business: {formatDollars(businessTotalMinor)}</p>
-              )}
-            </div>
+            </a>
           </li>
         ))}
       </ul>

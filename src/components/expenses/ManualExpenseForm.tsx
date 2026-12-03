@@ -1,14 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { actions } from "astro:actions";
 import { Button } from "@/components/ui/Button";
-import { buttonClasses } from "@/components/ui/button-styles";
 import { Input } from "@/components/ui/Input";
 import { MobileFormActions, mobileFormActionButtonClass } from "@/components/ui/MobileFormActions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { expenseCreateSchema } from "@/features/expenses/expenses.schemas";
-import { formatDollars } from "@/lib/money";
 import { getSafeActionErrorMessage } from "@/lib/safe-action-error";
+import { softNavigate } from "@/lib/navigate";
 
 type InitialExpense = {
   merchant?: string | null;
@@ -22,6 +21,7 @@ type InitialExpense = {
 type ManualExpenseFormProps = {
   categories: { id: string; name: string }[];
   initialExpense?: InitialExpense;
+  editing?: { id: string; revision: string; lineId: string };
 };
 
 const NO_CATEGORY = "uncategorized";
@@ -34,7 +34,7 @@ function today() {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExpenseFormProps) {
+export function ManualExpenseForm({ categories, initialExpense = {}, editing }: ManualExpenseFormProps) {
   const formId = useId();
   const [merchant, setMerchant] = useState(initialExpense.merchant ?? "");
   const [purchaseDate, setPurchaseDate] = useState(initialExpense.purchaseDate);
@@ -45,8 +45,8 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   const totalDigits = String(totalMinor ?? 0).padStart(4, "0");
   const total = `${totalDigits.slice(0, -2)}.${totalDigits.slice(-2)}`;
   const [submitting, setSubmitting] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [needsRetry, setNeedsRetry] = useState(false);
-  const [savedTotal, setSavedTotal] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const requestId = useRef<string | null>(null);
@@ -104,7 +104,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
 
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || savedTotal !== null) return;
+    if (pending.current || saved) return;
     if (!itemName.trim()) return showError("Enter a name.");
     if (!merchant.trim()) return showError("Enter the merchant name.");
     if (!purchaseDate || !expenseCreateSchema.shape.purchaseDate.safeParse(purchaseDate).success) {
@@ -113,12 +113,9 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     if (totalMinor === null) return showError("Enter a total.");
 
     requestId.current ??= crypto.randomUUID();
-    const validation = expenseCreateSchema.safeParse({
-      currency: "USD",
+    const values = {
+      currency: "USD" as const,
       sharedAdjustments: { taxMinor: 0, discountMinor: 0, feesMinor: 0 },
-      requestId: requestId.current,
-      source: "manual",
-      status: "confirmed",
       merchant,
       purchaseDate,
       notes: notes.trim() || null,
@@ -128,6 +125,9 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
         name: itemName,
         categoryId: categoryId === NO_CATEGORY ? null : categoryId,
       }],
+    };
+    const validation = expenseCreateSchema.safeParse({
+      ...values, requestId: requestId.current, source: "manual", status: "confirmed",
     });
     if (!validation.success) return showError("Check the expense details and try again.");
 
@@ -135,53 +135,30 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     setSubmitting(true);
     setError(null);
     try {
-      const result = await actions.expenses.create(validation.data);
+      const result = editing
+        ? await actions.expenses.edit({
+          ...values, id: editing.id, revision: editing.revision,
+          lines: [{ ...values.lines[0]!, id: editing.lineId }],
+        })
+        : await actions.expenses.create(validation.data);
       if (result.error || !result.data) {
         const code = result.error?.code;
         const canEdit = code === "BAD_REQUEST" || code === "UNPROCESSABLE_CONTENT";
-        setNeedsRetry((wasUncertain) => !canEdit && (wasUncertain || !code
+        setNeedsRetry((wasUncertain) => !editing && !canEdit && (wasUncertain || !code
           || code === "INTERNAL_SERVER_ERROR" || code === "SERVICE_UNAVAILABLE"
           || code === "GATEWAY_TIMEOUT"));
-        showError(getSafeActionErrorMessage(result.error, RETRY_ERROR));
+        showError(getSafeActionErrorMessage(result.error, editing ? "Couldn't save changes. Try again." : RETRY_ERROR));
         return;
       }
-      setNeedsRetry(false);
-      setSavedTotal(totalMinor);
-      requestAnimationFrame(() => feedbackRef.current?.focus());
+      setSaved(true);
+      softNavigate(`/expenses/${encodeURIComponent(result.data.id)}`);
     } catch {
-      setNeedsRetry(true);
-      showError(RETRY_ERROR);
+      setNeedsRetry(!editing);
+      showError(editing ? "Couldn't confirm the changes. Check the expense before retrying." : RETRY_ERROR);
     } finally {
       pending.current = false;
       setSubmitting(false);
     }
-  }
-
-  function addAnother() {
-    requestId.current = null;
-    setSavedTotal(null);
-    setMerchant("");
-    setPurchaseDate(today());
-    setItemName("");
-    setCategoryId(NO_CATEGORY);
-    setNotes("");
-    setTotalMinor(null);
-    requestAnimationFrame(() => itemNameRef.current?.focus());
-  }
-
-  if (savedTotal !== null) {
-    return (
-      <div ref={feedbackRef} tabIndex={-1} className="max-w-xl space-y-4 rounded-xl border border-border bg-panel p-6">
-        <div role="status">
-          <h2 className="font-display text-2xl">Expense saved</h2>
-          <p className="mt-1 text-muted-foreground">{formatDollars(savedTotal)} recorded for {merchant.trim()}.</p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <Button type="button" onClick={addAnother}>Add another expense</Button>
-          <a href="/expenses" className={buttonClasses({ variant: "secondary" })}>View expenses</a>
-        </div>
-      </div>
-    );
   }
 
   return (
@@ -191,7 +168,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
           {error}
         </div>
       )}
-      <fieldset disabled={submitting || needsRetry} className="min-w-0 space-y-5">
+      <fieldset disabled={submitting || needsRetry || saved} className="min-w-0 space-y-5">
         <legend className="mb-4 font-display text-xl">Purchase details</legend>
         <div className="space-y-1.5">
           <label htmlFor={`${formId}-item`} className="text-sm font-medium">Name</label>
@@ -246,8 +223,8 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
       </fieldset>
 
       <MobileFormActions>
-        <Button type="submit" disabled={submitting} className={mobileFormActionButtonClass}>
-          {submitting ? "Saving…" : needsRetry ? "Retry save" : "Save expense"}
+        <Button type="submit" disabled={submitting || saved} className={mobileFormActionButtonClass}>
+          {saved ? "Opening expense…" : submitting ? "Saving…" : needsRetry ? "Retry save" : "Save expense"}
         </Button>
       </MobileFormActions>
     </form>
