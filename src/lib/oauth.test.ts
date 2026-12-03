@@ -505,19 +505,10 @@ describe("Quick Pantry OAuth", () => {
     expect(await db.query.order.findFirst({ where: eq(order.id, "another-account") })).toMatchObject({ status: "READY" });
   });
 
-  it("requires a new consent for order access and leaves API keys at their original permissions", async () => {
-    const { db, connect, callTool, refresh, owner } = await setup();
+  it("requires a new OAuth consent for order access", async () => {
+    const { connect, callTool, refresh, owner } = await setup();
     const legacyScopes = "recipes:read recipes:write meal-plans:write offline_access";
     const legacy = await connect(owner, legacyScopes);
-    const key = await createMcpApiKey(db, owner.id, "Existing key");
-    const keyDenied = { result: {
-      isError: true,
-      _meta: { "mcp/www_authenticate": [expect.stringContaining('scope="orders:read"')] },
-    } };
-    for (const token of [legacy.access_token, key.token]) {
-      expect((await callTool(token, "search_recipes", { query: "Cookies" })).body)
-        .toMatchObject({ result: { structuredContent: { recipes: [] } } });
-    }
     expect((await refresh(legacy.refresh_token, { scope: `${legacyScopes} orders:read` })).status).toBe(400);
     const { body } = await callTool(legacy.access_token, "list_orders", {});
     const requestedScopes = challengedScopes(body);
@@ -531,7 +522,33 @@ describe("Quick Pantry OAuth", () => {
     }
     expect((await callTool(current.access_token, "update_order_status", { orderId: "example", status: "READY" })).body)
       .toMatchObject({ result: { isError: true, _meta: { "mcp/www_authenticate": [expect.stringContaining("orders:write")] } } });
-    expect((await callTool(key.token, "list_orders", {})).body).toMatchObject(keyDenied);
+  });
+
+  it("lets an existing API key create, complete, list, and read orders only for its owner", async () => {
+    const { db, signUp, callTool, owner } = await setup();
+    const key = await createMcpApiKey(db, owner.id, "Existing client");
+    const other = await signUp("other-orders@example.test");
+    await db.insert(recipe).values({ id: "owner-cookies", userId: owner.id, title: "Cookies" });
+    await db.insert(order).values({ id: "other-order", userId: other.id, name: "Other account order" });
+
+    const created = await callTool(key.token, "create_order", {
+      requestId: crypto.randomUUID(),
+      name: "Cookie order",
+      items: [{ recipeId: "owner-cookies", batches: 1 }],
+    });
+    expect(created.body).toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
+    const { orderId } = (created.body as { result: { structuredContent: { orderId: string } } }).result.structuredContent;
+    expect((await callTool(key.token, "update_order_status", { orderId, status: "COMPLETED" })).body)
+      .toMatchObject({ result: { structuredContent: { orderId, status: "COMPLETED" } } });
+    expect((await callTool(key.token, "get_order", { orderId })).body)
+      .toMatchObject({ result: { structuredContent: { orderId, status: "COMPLETED", name: "Cookie order" } } });
+    expect((await callTool(key.token, "list_orders", {})).body)
+      .toMatchObject({ result: { structuredContent: { orders: [{ orderId }], nextCursor: null } } });
+    expect((await callTool(key.token, "get_order", { orderId: "other-order" })).body)
+      .toMatchObject({ result: { isError: true } });
+    expect((await callTool(key.token, "update_order_status", { orderId: "other-order", status: "COMPLETED" })).body)
+      .toMatchObject({ result: { isError: true } });
+    expect(await db.query.order.findFirst({ where: eq(order.id, "other-order") })).toMatchObject({ status: "DRAFT" });
   });
 
   it("keeps order access when adding recipe write permission through a tool challenge", async () => {
