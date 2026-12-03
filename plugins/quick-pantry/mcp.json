@@ -17,6 +17,8 @@
               "recipes:read",
               "recipes:write",
               "meal-plans:write",
+              "orders:read",
+              "orders:write",
               "offline_access"
             ]
           }

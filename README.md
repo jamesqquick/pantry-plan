@@ -105,7 +105,7 @@ keys from Profile at any time. Treat MCP keys like passwords.
 
 ### Tools
 
-OAuth and MCP keys use the same six tools:
+These recipe and meal-planning tools accept OAuth or MCP keys:
 
 - `create_recipe` creates a recipe in your account. Ingredients use structured
   objects with `quantity`, `unit`, `displayText`, and optional `rawText` fields.
@@ -127,6 +127,18 @@ OAuth and MCP keys use the same six tools:
   Pass `photoSourceUrl` to replace the display photo with a copied image.
 - `create_weekly_meal_plan` replaces a week with saved recipe IDs. Use
   `search_recipes` and `create_recipe` first when a recipe is not already saved.
+
+Customer order tools require OAuth. Reconnect an existing ChatGPT connection to
+grant the new order permissions.
+
+- `list_orders` returns order summaries, optionally filtered by status. Pass
+  `nextCursor` as `cursor` with the same filter to fetch the next page.
+- `get_order` reads a saved order, including customer and delivery details,
+  recipe batches, and packaging materials.
+- `create_order` saves a draft using saved recipe IDs and batch counts. It
+  returns the order ID and link. Generate a UUID for `requestId` and reuse it
+  with the same inputs if the request needs to be retried.
+- `update_order_status` sets the status of a saved order by ID.
 
 Example structured ingredient:
 

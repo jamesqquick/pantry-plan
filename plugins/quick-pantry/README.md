@@ -51,6 +51,8 @@ does not validate the complete OpenAI package.
 | `recipes:read` | `search_recipes`, `get_recipe` |
 | `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe` |
 | `meal-plans:write` | `create_weekly_meal_plan` |
+| `orders:read` | `list_orders`, `get_order` |
+| `orders:write` | `create_order`, `update_order_status` |
 | `offline_access` | Allows refresh tokens for the user's OAuth grant. |
 
 Search is limited to the connected account's recipes. Natural-language semantic
@@ -65,8 +67,10 @@ creating tags within the connected account. Editing `tags` replaces all tags;
 an empty array clears them, and omitting the field leaves them unchanged.
 Recipe reads and edit results include the saved tag names.
 
-The plugin cannot delete recipes, rename or delete tags, manage pantry ingredient records,
-manage orders or grocery lists, or make purchases.
+Order summaries omit customer contact and delivery details. The detail tool
+returns those fields when saved. Order creation saves a draft; status updates
+change the saved record. The plugin cannot delete orders or recipes, manage
+grocery lists, or make purchases.
 
 ## Hosted OAuth setup
 
@@ -79,7 +83,7 @@ manage orders or grocery lists, or make purchases.
 | Token endpoint authentication | `none` |
 | Authorization flow | Authorization code with PKCE `S256` |
 | Refresh | Refresh-token grant with `offline_access` |
-| Requested scopes | `recipes:read recipes:write meal-plans:write offline_access` |
+| Requested scopes | `recipes:read recipes:write meal-plans:write orders:read orders:write offline_access` |
 
 The package relies on OAuth discovery for authorization and token endpoints.
 Apply the application's committed D1 migrations to the target database before
@@ -102,7 +106,7 @@ After deployment, check these public endpoints:
 
 | Endpoint | Expected result |
 | --- | --- |
-| `/.well-known/oauth-protected-resource/mcp` | Resource `https://quickpantry.app/mcp`, authorization server `https://quickpantry.app/api/auth`, and the three MCP scopes. |
+| `/.well-known/oauth-protected-resource/mcp` | Resource `https://quickpantry.app/mcp`, authorization server `https://quickpantry.app/api/auth`, and the five MCP scopes. |
 | `/.well-known/oauth-authorization-server/api/auth` | Matching issuer, authorization and token endpoints, PKCE `S256`, and token authentication method `none`; no registration endpoint. |
 | `/mcp` without a bearer token | `401` with a `WWW-Authenticate` challenge pointing at protected-resource metadata. |
 | `/privacy`, `/terms`, `/support` | Public pages identifying Quick Pantry and its publisher. |
@@ -116,8 +120,8 @@ client can ask the user to reconnect.
 
 Users sign in at [Quick Pantry login](https://quickpantry.app/login), review the
 requested permissions, and authorize their account. They can revoke the OAuth
-connection from **Profile**. Existing MCP keys are a separate connection method;
-the public ChatGPT package uses OAuth.
+connection from **Profile**. Existing ChatGPT connections must reconnect to
+grant order permissions. MCP keys keep their recipe and meal-planning access.
 
 ## Prepare reviewer access
 
@@ -144,14 +148,15 @@ available for subsequent reviews.
 
 ## Review cases
 
-`plugin.json` contains exactly five positive and three negative cases under
+`plugin.json` contains seven positive and three negative cases under
 `extensions.com.openai.review.test_cases`. Each includes a prompt and expected
 outcome; positive cases also name the expected tools. Together the positive cases
-cover all six tools. These are test definitions, not a record of executed ChatGPT
+cover all ten tools. These are test definitions, not a record of executed ChatGPT
 tests.
 
-Run all eight cases in ChatGPT with the reviewer account before submitting.
-Check the saved recipes and meal plan in Quick Pantry as well as the chat's
+Run all ten cases in ChatGPT with the reviewer account before submitting. Run
+the draft order case before the status update case. Check the saved recipes,
+meal plan, and order in Quick Pantry as well as the chat's
 response. Record the actual outcomes. Demonstrate the cases and authorization
 flow in a video walkthrough, then provide a reviewer-accessible recording URL in
 **Review details**. The package omits `demo_recording_url` until a real recording
@@ -181,7 +186,7 @@ exists; it can be added to the manifest for a later upload.
     exact text. The handler returns `404` when unset. The challenge is deployment
     configuration, not a file in this package.
 6. Authorize the reviewer account, finish the tool scan, and resolve required
-   connection, metadata, or tool findings. Confirm that exactly the six supported
+   connection, metadata, or tool findings. Confirm that exactly the ten supported
    tools are discovered.
 7. Run the review cases, record the walkthrough, enter private reviewer access
    details, and save the review information. The publisher's account verification,
