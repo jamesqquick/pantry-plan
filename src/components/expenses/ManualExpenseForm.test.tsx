@@ -36,6 +36,7 @@ it("submits the entered total as one confirmed business line via the keyboard", 
 
   expect(await screen.findByText("Expense saved")).toBeTruthy();
   expect(screen.getByText("$24.45 recorded for Mill.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "View expenses" }).getAttribute("href")).toBe("/expenses");
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     requestId: expect.any(String), merchant: "Mill", purchaseDate: "2026-12-01", currency: "USD",
     source: "manual", status: "confirmed", notes: "December flour",

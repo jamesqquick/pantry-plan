@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { actions } from "astro:actions";
 import { Button } from "@/components/ui/Button";
+import { buttonClasses } from "@/components/ui/button-styles";
 import { Input } from "@/components/ui/Input";
 import { MobileFormActions, mobileFormActionButtonClass } from "@/components/ui/MobileFormActions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
@@ -175,7 +176,10 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
           <h2 className="font-display text-2xl">Expense saved</h2>
           <p className="mt-1 text-muted-foreground">{formatDollars(savedTotal)} recorded for {merchant.trim()}.</p>
         </div>
-        <Button type="button" onClick={addAnother}>Add another expense</Button>
+        <div className="flex flex-wrap gap-3">
+          <Button type="button" onClick={addAnother}>Add another expense</Button>
+          <a href="/expenses" className={buttonClasses({ variant: "secondary" })}>View expenses</a>
+        </div>
       </div>
     );
   }

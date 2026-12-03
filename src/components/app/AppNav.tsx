@@ -5,6 +5,7 @@ const NAV_ITEMS = [
   { href: "/orders", label: "Orders" },
   { href: "/ingredients", label: "Ingredients" },
   { href: "/materials", label: "Materials" },
+  { href: "/expenses", label: "Expenses" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {
