@@ -117,6 +117,26 @@ it("fills cents first, rejects non-digit input and unsafe totals, and supports c
   expect(amount).toHaveProperty("value", "98.76");
 });
 
+it("keeps the caret on the edited digit when correcting dollars or cents", async () => {
+  const user = userEvent.setup();
+  render(<ManualExpenseForm categories={categories} />);
+  const amount = screen.getByLabelText<HTMLInputElement>("Total ($)");
+  await user.type(amount, "1234");
+  expect(amount.selectionStart).toBe(5);
+
+  amount.setSelectionRange(2, 2);
+  fireEvent.click(amount);
+  await user.keyboard("{Backspace}");
+  expect(amount.value).toBe("01.34");
+  expect(amount.selectionStart).toBe(2);
+  await user.keyboard("5");
+  expect(amount.value).toBe("15.34");
+
+  await user.keyboard("{ArrowRight}{ArrowRight}{Backspace}6");
+  expect(amount.value).toBe("15.64");
+  expect(amount.selectionStart).toBe(4);
+});
+
 it("requires an entered total and preserves it if the purchase date is invalid", async () => {
   render(<ManualExpenseForm categories={categories} />);
   fillPurchase();

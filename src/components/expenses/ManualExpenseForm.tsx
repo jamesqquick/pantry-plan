@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type SyntheticEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { actions } from "astro:actions";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -51,6 +51,8 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   const requestId = useRef<string | null>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
   const itemNameRef = useRef<HTMLInputElement>(null);
+  const totalRef = useRef<HTMLInputElement>(null);
+  const totalCaret = useRef<number | null>(null);
 
   useEffect(() => {
     // Use the browser's local date after hydration.
@@ -58,14 +60,40 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     setPurchaseDate((date) => date === undefined ? localDate : date);
   }, []);
 
-  function changeTotal(event: ChangeEvent<HTMLInputElement>) {
-    const { value } = event.currentTarget;
-    const { data } = event.nativeEvent as InputEvent;
-    if ((data && /\D/.test(data)) || !/^\d*\.?\d*$/.test(value)) return;
+  useLayoutEffect(() => {
+    if (totalCaret.current === null) return;
+    totalRef.current?.setSelectionRange(totalCaret.current, totalCaret.current);
+    totalCaret.current = null;
+  }, [totalMinor]);
 
+  function changeTotal(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const { value } = input;
+    const caret = input.selectionStart ?? value.length;
+    const { data } = event.nativeEvent as InputEvent;
     const digits = value.replace(".", "");
     const cents = Number(digits);
-    if (Number.isSafeInteger(cents)) setTotalMinor(digits ? cents : null);
+    if ((data && /\D/.test(data)) || !/^\d*\.?\d*$/.test(value) || !Number.isSafeInteger(cents)) {
+      input.value = total;
+      const previousCaret = Math.max(0, caret - (data?.length ?? 0));
+      input.setSelectionRange(previousCaret, previousCaret);
+      return;
+    }
+
+    const nextTotal = digits ? cents : null;
+    const nextLength = Math.max(4, String(cents).length) + 1;
+    // Formatting can add or remove leading zeroes. Anchor the caret to the digits on its right.
+    const digitsAfter = value.slice(caret).replace(".", "").length;
+    const dotAfter = digitsAfter > 2 || (digitsAfter === 2 && value.slice(caret).includes("."));
+    const nextCaret = Math.max(0, nextLength - digitsAfter - Number(dotAfter));
+    if (nextTotal === totalMinor) {
+      input.value = total;
+      input.setSelectionRange(nextCaret, nextCaret);
+      return;
+    }
+
+    totalCaret.current = nextCaret;
+    setTotalMinor(nextTotal);
   }
 
   function showError(message: string) {
@@ -180,6 +208,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
               <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground">$</span>
               <Input
                 id={`${formId}-total`}
+                ref={totalRef}
                 inputMode="numeric"
                 required
                 value={total}
@@ -187,12 +216,6 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
                 onFocus={(event) => {
                   const input = event.currentTarget;
                   input.setSelectionRange(input.value.length, input.value.length);
-                }}
-                onClick={(event) => {
-                  const input = event.currentTarget;
-                  if (input.selectionStart === input.selectionEnd) {
-                    input.setSelectionRange(input.value.length, input.value.length);
-                  }
                 }}
                 onPaste={(event) => {
                   if (!/^\d+$/.test(event.clipboardData.getData("text"))) event.preventDefault();
