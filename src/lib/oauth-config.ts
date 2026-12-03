@@ -1,6 +1,5 @@
 export const CHATGPT_CLIENT_ID = "quick-pantry-chatgpt";
-export const MCP_API_KEY_SCOPES = ["recipes:read", "recipes:write", "meal-plans:write"] as const;
-export const MCP_SCOPES = [...MCP_API_KEY_SCOPES, "orders:read", "orders:write"] as const;
+export const MCP_SCOPES = ["recipes:read", "recipes:write", "meal-plans:write", "orders:read", "orders:write"] as const;
 export const OAUTH_SCOPES = [...MCP_SCOPES, "offline_access"];
 export const MCP_GRANT_CLAIM = "https://quickpantry.app/oauth/grant";
 export const OAUTH_SCOPE_LABELS: Record<string, string> = {

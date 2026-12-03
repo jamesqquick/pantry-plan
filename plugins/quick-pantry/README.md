@@ -121,7 +121,7 @@ client can ask the user to reconnect.
 Users sign in at [Quick Pantry login](https://quickpantry.app/login), review the
 requested permissions, and authorize their account. They can revoke the OAuth
 connection from **Profile**. Existing ChatGPT connections must reconnect to
-grant order permissions. MCP keys keep their recipe and meal-planning access.
+grant order permissions. MCP keys can also use the order tools.
 
 ## Prepare reviewer access
 

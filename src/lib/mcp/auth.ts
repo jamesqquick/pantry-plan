@@ -1,7 +1,7 @@
 import { isAPIError } from "better-auth/api";
 import type { Db } from "@/db";
 import { createAuth } from "@/lib/auth";
-import { getOAuthUrls, MCP_API_KEY_SCOPES, MCP_SCOPES } from "@/lib/oauth-config";
+import { getOAuthUrls, MCP_SCOPES } from "@/lib/oauth-config";
 import { authenticateMcpApiKey, getBearerToken } from "./api-keys";
 
 export function mcpAuthChallenge(baseURL: string, scope?: string) {
@@ -15,7 +15,7 @@ export async function authenticateMcpRequest(db: Db, env: Cloudflare.Env, reques
   if (!token) return null;
   if (token.startsWith("pp_mcp_")) {
     const key = await authenticateMcpApiKey(db, authorization);
-    return key ? { userId: key.userId, scopes: MCP_API_KEY_SCOPES, grantedScopes: [] } : null;
+    return key ? { userId: key.userId, scopes: MCP_SCOPES, grantedScopes: [] } : null;
   }
   try {
     return await createAuth(env).api.verifyMcpAccessToken({ body: { token } });
