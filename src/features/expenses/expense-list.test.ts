@@ -2,9 +2,12 @@ import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/d1";
 import ExpensesPage from "@/pages/expenses/index.astro";
+import ExpenseDetailPage from "@/pages/expenses/[id]/index.astro";
+import ExpenseEditPage from "@/pages/expenses/[id]/edit.astro";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
 vi.mock("cloudflare:workers", () => runtime);
+vi.mock("astro:actions", () => ({ actions: {} }));
 vi.mock("astro:transitions", async () => {
   const { createComponent, render } = await import("astro/compiler-runtime");
   return { ClientRouter: createComponent(() => render``) };
@@ -37,9 +40,10 @@ afterEach(() => {
   db.sqlite.close();
 });
 
-function page(userId: string | null = "cook") {
-  return astro.renderToResponse(ExpensesPage, {
-    request: new Request("https://quickpantry.app/expenses"),
+function page(userId: string | null = "cook", id?: string, edit = false) {
+  return astro.renderToResponse(id ? (edit ? ExpenseEditPage : ExpenseDetailPage) : ExpensesPage, {
+    request: new Request(`https://quickpantry.app/expenses${id ? `/${id}${edit ? "/edit" : ""}` : ""}`),
+    params: id ? { id } : undefined,
     locals: {
       user: userId ? { id: userId, email: `${userId}@example.test` } : null,
       session: null,
@@ -61,7 +65,31 @@ it("redirects signed-out visitors and offers manual entry when the list is empty
   expect(html).toMatch(/href="\/expenses\/new"[^>]*>New expense/);
 });
 
-it("renders only the owner's purchases, newest first, with different business totals and draft status", async () => {
+it("links to owner-only detail and edit pages and preserves the stored line in edit props", async () => {
+  db.sqlite.exec(`
+    INSERT INTO Expense (id, userId, merchant, purchaseDate, status, currency, transactionTotalMinor, businessTotalMinor)
+    VALUES ('purchase', 'cook', 'Flour Mill', '2026-12-01', 'confirmed', 'USD', 2475, 2475);
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, lineTotalMinor, isBusiness, categoryId)
+    VALUES ('flour-line', 'purchase', 0, 'Bread flour', 2475, 1, 'default-ingredients');
+  `);
+  expect(await (await page()).text()).toContain('href="/expenses/purchase"');
+  const response = await page("cook", "purchase");
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("Bread flour");
+  expect(html).toContain("$24.75");
+  expect(html).toContain('href="/expenses/purchase/edit"');
+  const edit = await page("cook", "purchase", true);
+  expect(edit.status).toBe(200);
+  expect(await edit.text()).toContain("flour-line");
+  expect((await page(null, "purchase")).status).toBe(302);
+  expect((await page("other", "purchase")).status).toBe(404);
+  expect((await page("other", "purchase", true)).status).toBe(404);
+  expect((await page("cook", "missing")).status).toBe(404);
+  expect((await page("cook", "x".repeat(101))).status).toBe(404);
+});
+
+it("renders only the owner's purchases, newest first, with a single total and draft status", async () => {
   db.sqlite.exec(`
     INSERT INTO Expense (id, userId, merchant, purchaseDate, source, status, transactionTotalMinor, businessTotalMinor)
     VALUES
@@ -72,12 +100,12 @@ it("renders only the owner's purchases, newest first, with different business to
   `);
   const html = await (await page()).text();
   expect(html).toMatch(/Unknown Shop[\s\S]*Market[\s\S]*Flour Mill/);
-  expect(html).toContain("Dec 1, 2026");
+  expect(html).toMatch(/>Market<\/p>\s*<p[^>]*>\s*<time datetime="2026-12-01">Dec 1, 2026<\/time>/);
   expect(html).toContain("Receipt draft");
   expect(html).toContain("Total pending");
   expect(html).toContain("$82.00");
-  expect(html).toContain("Business: $45.00");
-  expect(html).not.toContain("Business: $34.75");
+  expect(html).not.toContain("Business:");
+  expect(html).not.toContain("$45.00");
   expect(html).not.toContain("Private Shop");
   const other = await (await page("other")).text();
   expect(other).toContain("Private Shop");

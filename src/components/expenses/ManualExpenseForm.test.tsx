@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { actions } from "astro:actions";
+import { softNavigate } from "@/lib/navigate";
 import { ManualExpenseForm } from "./ManualExpenseForm";
+import { DeleteExpenseButton } from "./DeleteExpenseButton";
 
-vi.mock("astro:actions", () => ({ actions: { expenses: { create: vi.fn() } } }));
+vi.mock("astro:actions", () => ({ actions: { expenses: { create: vi.fn(), edit: vi.fn(), delete: vi.fn() } } }));
+vi.mock("@/lib/navigate", () => ({ softNavigate: vi.fn() }));
 const save = vi.mocked(actions.expenses.create);
 const categories = [{ id: "default-ingredients", name: "Ingredients" }];
 const saved = { data: { id: "expense-1" }, error: undefined };
 
-beforeEach(() => save.mockReset());
+beforeEach(() => vi.resetAllMocks());
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -34,9 +37,7 @@ it("submits the entered total as one confirmed business line via the keyboard", 
   expect(document.activeElement).toBe(screen.getByLabelText("Name"));
   await user.keyboard("{Enter}");
 
-  expect(await screen.findByText("Expense saved")).toBeTruthy();
-  expect(screen.getByText("$24.45 recorded for Mill.")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "View expenses" }).getAttribute("href")).toBe("/expenses");
+  await waitFor(() => expect(softNavigate).toHaveBeenCalledWith("/expenses/expense-1"));
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     requestId: expect.any(String), merchant: "Mill", purchaseDate: "2026-12-01", currency: "USD",
     source: "manual", status: "confirmed", notes: "December flour",
@@ -65,14 +66,7 @@ it("initializes from existing values, lets the user override the item name, and 
   expect(save).toHaveBeenCalledOnce();
   expect(save.mock.calls[0]?.[0].lines[0]).toMatchObject({ name: "Bread flour", categoryId: "default-ingredients" });
   finish(saved);
-  expect(await screen.findByText("Expense saved")).toBeTruthy();
-  vi.setSystemTime(new Date(2026, 11, 4, 0, 30));
-  fireEvent.click(screen.getByRole("button", { name: "Add another expense" }));
-  expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-04");
-  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "00.00");
-  const itemName = screen.getByLabelText("Name");
-  expect(itemName).toHaveProperty("value", "");
-  await waitFor(() => expect(document.activeElement).toBe(itemName));
+  await waitFor(() => expect(softNavigate).toHaveBeenCalledOnce());
 });
 
 it("defaults the purchase date to today in local time", () => {
@@ -166,7 +160,51 @@ it("retains input and the same create request ID after a failed save", async () 
   expect(merchant).toHaveProperty("value", "Mill");
   expect(merchant.matches(":disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
-  await waitFor(() => expect(screen.getByText("Expense saved")).toBeTruthy());
+  await waitFor(() => expect(softNavigate).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledTimes(2);
   expect(save.mock.calls[0]?.[0]).toEqual(save.mock.calls[1]?.[0]);
+});
+
+it("preserves the edited name on failure and opens the same expense after saving changes", async () => {
+  const edit = vi.mocked(actions.expenses.edit);
+  edit.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce({
+    data: { id: "expense-1", revision: "new-revision" }, error: undefined,
+  });
+  render(<ManualExpenseForm categories={categories}
+    initialExpense={{ itemName: "Flour", merchant: "Mill", totalMinor: 1250, purchaseDate: "2026-12-01" }}
+    editing={{ id: "expense-1", revision: "old-revision", lineId: "line-1" }}
+  />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "Bread flour");
+  expect(softNavigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
+  await waitFor(() => expect(softNavigate).toHaveBeenCalledWith("/expenses/expense-1"));
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({
+    id: "expense-1", revision: "old-revision",
+    lines: [expect.objectContaining({ id: "line-1", name: "Bread flour", lineTotalMinor: 1250 })],
+  }));
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("cancels deletion by keyboard and returns to the list only after a successful retry", async () => {
+  const user = userEvent.setup();
+  const remove = vi.mocked(actions.expenses.delete);
+  remove.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(saved);
+  render(<DeleteExpenseButton id="expense-1" revision="revision-1" />);
+  const trigger = screen.getByRole("button", { name: "Delete expense" });
+  await user.click(trigger);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(remove).not.toHaveBeenCalled();
+  await user.click(trigger);
+  const dialog = within(screen.getByRole("dialog"));
+  dialog.getByRole("button", { name: "Delete expense" }).focus();
+  await user.keyboard("{Enter}");
+  expect(await dialog.findByRole("alert")).toBeTruthy();
+  expect(softNavigate).not.toHaveBeenCalled();
+  await user.click(dialog.getByRole("button", { name: "Delete expense" }));
+  expect(remove).toHaveBeenLastCalledWith({ id: "expense-1", revision: "revision-1" });
+  expect(softNavigate).toHaveBeenCalledWith("/expenses");
 });
