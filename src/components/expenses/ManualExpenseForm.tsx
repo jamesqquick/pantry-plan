@@ -53,7 +53,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current || savedTotal !== null) return;
-    if (!itemName.trim()) return showError("Enter the item name.");
+    if (!itemName.trim()) return showError("Enter a name.");
     if (!merchant.trim()) return showError("Enter the merchant name.");
     if (!purchaseDate || !expenseCreateSchema.shape.purchaseDate.safeParse(purchaseDate).success) {
       return showError("Enter a valid purchase date.");
@@ -140,7 +140,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
       <fieldset disabled={submitting || needsRetry} className="min-w-0 space-y-5">
         <legend className="mb-4 font-display text-xl">Purchase details</legend>
         <div className="space-y-1.5">
-          <label htmlFor={`${formId}-item`} className="text-sm font-medium">Item name</label>
+          <label htmlFor={`${formId}-item`} className="text-sm font-medium">Name</label>
           <Input id={`${formId}-item`} ref={itemNameRef} required maxLength={160} value={itemName} onChange={(e) => setItemName(e.target.value)} className="min-h-11" />
         </div>
         <div className="grid gap-5 sm:grid-cols-2">

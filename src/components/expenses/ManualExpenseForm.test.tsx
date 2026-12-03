@@ -14,7 +14,7 @@ beforeEach(() => save.mockReset());
 afterEach(cleanup);
 
 function fillPurchase() {
-  fireEvent.change(screen.getByLabelText("Item name"), { target: { value: "Bread flour" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   fireEvent.change(screen.getByLabelText("Merchant"), { target: { value: "Mill" } });
   fireEvent.change(screen.getByLabelText("Purchase date"), { target: { value: "2026-12-01" } });
   fireEvent.change(screen.getByLabelText("Total ($)"), { target: { value: "24.45" } });
@@ -28,7 +28,7 @@ it("submits the entered total as one confirmed business line via the keyboard", 
   fireEvent.change(screen.getByLabelText(/^Notes/), { target: { value: "December flour" } });
   expect(screen.queryByLabelText(/tax|discount|fees/i)).toBeNull();
   await user.tab();
-  expect(document.activeElement).toBe(screen.getByLabelText("Item name"));
+  expect(document.activeElement).toBe(screen.getByLabelText("Name"));
   await user.keyboard("{Enter}");
 
   expect(await screen.findByText("Expense saved")).toBeTruthy();
@@ -49,8 +49,8 @@ it("initializes from existing values, lets the user override the item name, and 
     totalMinor: 1250,
   }} />);
   expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "12.5");
-  expect(screen.getByLabelText("Item name")).toHaveProperty("value", "Flour");
-  fireEvent.change(screen.getByLabelText(/^Item name/), { target: { value: "Bread flour" } });
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "Flour");
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   const button = screen.getByRole("button", { name: "Save expense" });
   const form = button.closest("form")!;
   fireEvent.click(button);
@@ -61,7 +61,7 @@ it("initializes from existing values, lets the user override the item name, and 
   finish(saved);
   expect(await screen.findByText("Expense saved")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add another expense" }));
-  const itemName = screen.getByLabelText("Item name");
+  const itemName = screen.getByLabelText("Name");
   expect(itemName).toHaveProperty("value", "");
   await waitFor(() => expect(document.activeElement).toBe(itemName));
 });
@@ -69,11 +69,11 @@ it("initializes from existing values, lets the user override the item name, and 
 it("rejects a blank item name and keeps the purchase details", async () => {
   render(<ManualExpenseForm categories={categories} />);
   fillPurchase();
-  const itemName = screen.getByLabelText("Item name");
+  const itemName = screen.getByLabelText("Name");
   expect(itemName).toHaveProperty("required", true);
   fireEvent.change(itemName, { target: { value: "   " } });
   fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("Enter the item name.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Enter a name.");
   expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "24.45");
   expect(save).not.toHaveBeenCalled();
 });
