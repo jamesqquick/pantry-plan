@@ -1,0 +1,80 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "@/layouts/AppLayout.astro";
+import PageHeader from "@/components/ui/PageHeader.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
+import { createDb } from "@/db";
+import { listExpenses } from "@/features/expenses/expenses.server";
+import { formatDollars } from "@/lib/money";
+
+export const prerender = false;
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/login?next=%2Fexpenses");
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+let expenses: Awaited<ReturnType<typeof listExpenses>> | null = null;
+try {
+  expenses = await listExpenses(createDb(env.DB), user.id);
+} catch {
+  console.error("Could not load expenses");
+  Astro.response.status = 503;
+}
+
+const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+---
+
+<AppLayout title="Expenses | Quick Pantry">
+  <div class="space-y-8">
+    <PageHeader>
+      <div slot="content" class="space-y-3">
+        <h1 class="font-display text-5xl leading-[0.95] tracking-[-0.04em] text-foreground sm:text-6xl">Expenses</h1>
+        <p class="text-body text-muted-foreground">Review purchases you’ve recorded.</p>
+      </div>
+      <a slot="actions" href="/expenses/new" class={buttonClasses({ className: "min-h-11" })}>New expense</a>
+    </PageHeader>
+
+    {expenses === null ? (
+      <section aria-labelledby="expense-list-error" class="space-y-3 rounded-lg border border-border bg-card p-6">
+        <h2 id="expense-list-error" class="font-display text-xl">Couldn’t load expenses</h2>
+        <p class="text-body text-muted-foreground">Try again to see your purchases.</p>
+        <a href="/expenses" data-astro-reload class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Try again</a>
+      </section>
+    ) : expenses.length === 0 ? (
+      <section aria-labelledby="expense-list-empty" class="space-y-2 rounded-lg border border-dashed border-border bg-card/50 p-8 text-center">
+        <h2 id="expense-list-empty" class="font-display text-xl">No expenses yet</h2>
+        <p class="text-body text-muted-foreground">Choose New expense to record your first purchase.</p>
+      </section>
+    ) : (
+      <ul aria-label="Recent expenses" role="list" class="space-y-3">
+        {expenses.map(({ merchant, purchaseDate, status, source, transactionTotalMinor, businessTotalMinor }) => (
+          <li class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 rounded-lg border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,0.5fr)_minmax(8rem,0.5fr)] sm:gap-5">
+            <div class="min-w-0">
+              <p class="break-words font-medium text-card-foreground">{merchant || "Merchant not entered"}</p>
+              {(status === "draft" || source === "receipt") && (
+                <p class="mt-1 text-meta text-muted-foreground">
+                  {status === "draft" ? (source === "receipt" ? "Receipt draft" : "Draft") : "Receipt"}
+                </p>
+              )}
+            </div>
+            <p class="col-start-1 row-start-2 text-sm text-muted-foreground sm:col-start-2 sm:row-start-1">
+              {purchaseDate ? (
+                <time datetime={purchaseDate}>{dateFormatter.format(new Date(`${purchaseDate}T00:00:00Z`))}</time>
+              ) : "Date not entered"}
+            </p>
+            <div class="col-start-2 row-span-2 row-start-1 min-w-0 text-right tabular-nums sm:col-start-3 sm:row-span-1">
+              <p class="break-all text-sm font-medium text-card-foreground">
+                {transactionTotalMinor === null ? "Total pending" : (
+                  <><span class="sr-only">Total: </span>{formatDollars(transactionTotalMinor)}</>
+                )}
+              </p>
+              {businessTotalMinor !== null && businessTotalMinor !== transactionTotalMinor && (
+                <p class="mt-1 break-words text-meta text-muted-foreground">Business: {formatDollars(businessTotalMinor)}</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+</AppLayout>
