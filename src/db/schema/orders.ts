@@ -1,6 +1,7 @@
 import {
   index,
   integer,
+  primaryKey,
   real,
   sqliteTable,
   text,
@@ -34,8 +35,19 @@ export const order = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("Order_userId_updatedAt_idx").on(t.userId, t.updatedAt)]
+  (t) => [
+    index("Order_userId_updatedAt_idx").on(t.userId, t.updatedAt),
+    index("Order_userId_createdAt_id_idx").on(t.userId, t.createdAt, t.id),
+  ]
 );
+
+export const mcpOrderRequest = sqliteTable("McpOrderRequest", {
+  userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  requestId: text("requestId").notNull(),
+  requestHash: text("requestHash").notNull(),
+  // Keep the request after order deletion so a delayed retry cannot recreate it.
+  orderId: text("orderId").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.requestId] })]);
 
 export const orderItem = sqliteTable(
   "OrderItem",

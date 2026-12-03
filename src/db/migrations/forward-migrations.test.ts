@@ -80,3 +80,38 @@ it("keeps existing and new recipes private and reserves assigned slugs after unp
   expect(() => db.exec("UPDATE Recipe SET publicSlug = 'soup-slug' WHERE id = 'new'"))
     .toThrow(/UNIQUE constraint failed: Recipe.publicSlug/);
 });
+
+it("lets the running Worker choose ChatGPT scopes without changing existing consent or orders", () => {
+  const migration = "0019_mcp_order_requests.sql";
+  const db = databaseBefore(migration);
+  const priorScopes = '["recipes:read","recipes:write","meal-plans:write","offline_access"]';
+  db.exec(`
+    INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test');
+    INSERT INTO "Order" (id, userId, status) VALUES ('existing', 'cook', 'CONFIRMED');
+    INSERT INTO oauthClient (id, clientId, redirectUris, scopes) VALUES
+      ('client', 'quick-pantry-chatgpt', '[]', '${priorScopes}'),
+      ('other', 'other-client', '[]', '${priorScopes}');
+    INSERT INTO oauthResource (id, identifier, name, allowedScopes) VALUES
+      ('pantry', 'https://quickpantry.test/mcp', 'Quick Pantry MCP', '${priorScopes}'),
+      ('other', 'https://other.test/mcp', 'Other MCP', '${priorScopes}');
+    INSERT INTO oauthClientResource (id, clientId, resourceId)
+      VALUES ('link', 'quick-pantry-chatgpt', 'https://quickpantry.test/mcp');
+    INSERT INTO oauthConsent (id, clientId, userId, scopes)
+      VALUES ('grant', 'quick-pantry-chatgpt', 'cook', '${priorScopes}');
+  `);
+
+  applyMigration(db, migration);
+
+  const expectedScopes = [...JSON.parse(priorScopes), "orders:read", "orders:write"].sort();
+  const client = db.prepare("SELECT scopes FROM oauthClient WHERE id = ?");
+  const resource = db.prepare("SELECT allowedScopes FROM oauthResource WHERE id = ?");
+  expect(client.get("client")).toEqual({ scopes: null });
+  expect(JSON.parse(resource.get("pantry")!.allowedScopes as string).sort()).toEqual(expectedScopes);
+  expect(client.get("other")).toEqual({ scopes: priorScopes });
+  expect(resource.get("other")).toEqual({ allowedScopes: priorScopes });
+  expect(db.prepare("SELECT scopes FROM oauthConsent WHERE id = 'grant'").get())
+    .toEqual({ scopes: priorScopes });
+  expect(db.prepare('SELECT status FROM "Order" WHERE id = ?').get("existing"))
+    .toEqual({ status: "CONFIRMED" });
+  expect(db.prepare("SELECT count(*) AS count FROM McpOrderRequest").get()).toEqual({ count: 0 });
+});

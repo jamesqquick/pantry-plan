@@ -5,6 +5,7 @@ import { createTestDb } from "@/test/d1";
 import { orders } from "./orders";
 import { material } from "@/db";
 import { materialLineCost } from "@/features/materials/materials";
+import { updateOrderStatus } from "@/features/orders/orders.server";
 
 const runtime = vi.hoisted(() => ({ db: undefined as Db | undefined }));
 vi.mock("astro:actions", async () => {
@@ -89,6 +90,12 @@ describe("order totals", () => {
     })).rejects.toMatchObject({ code: "NOT_FOUND" });
 
     expect(savedTotal("legacy-order")).toEqual({ totalCostCents: 0 });
+  });
+
+  it("preserves a status changed elsewhere when an edit only changes order details", async () => {
+    await updateOrderStatus(test.db, "cook", { id: "legacy-order", status: "READY" });
+    await orders.update.orThrow.call(context(), { id: "legacy-order", name: "New name", items });
+    expect(await test.db.query.order.findFirst()).toMatchObject({ name: "New name", status: "READY" });
   });
 
   it("returns a safe error and rolls back an order when an item write fails", async () => {

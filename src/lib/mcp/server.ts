@@ -21,7 +21,7 @@ import { IngredientMeasurementValidationError } from "@/features/recipes/ingredi
 import { parseRecipeFromUrl } from "@/lib/parse/parse-recipe";
 import { isSafeHttpUrl } from "@/lib/url";
 import { authenticateMcpRequest, mcpAuthChallenge } from "./auth";
-import { MCP_SCOPES } from "@/lib/oauth";
+import { MCP_SCOPES, OAUTH_SCOPES } from "@/lib/oauth-config";
 import { searchRecipes } from "./search-recipes";
 import { createMcpRecipe } from "./create-recipe";
 import { RecipePhotoStorageUnavailableError } from "./create-recipe";
@@ -39,6 +39,19 @@ import {
   createWeeklyMealPlan,
   WeeklyMealPlanValidationError,
 } from "./create-weekly-meal-plan";
+import {
+  createOrderToolSchema,
+  getOrderToolSchema,
+  listOrdersToolSchema,
+  orderDetailsOutputSchema,
+  orderLinkOutputSchema,
+  orderListOutputSchema,
+  orderStatusOutputSchema,
+  updateOrderStatusToolSchema,
+} from "@/features/mcp/order-tools.schemas";
+import { OrderError } from "@/features/orders/orders.errors";
+import { createOrder, updateOrderStatus } from "@/features/orders/orders.server";
+import { getOrder, listOrders, orderLink } from "./read-orders";
 
 function toolError(message: string) {
   return {
@@ -121,7 +134,10 @@ export function createServer(
   origin: string,
   rateLimit: RateLimit | undefined,
   search?: McpSearchContext,
-  scopes: readonly string[] = MCP_SCOPES,
+  permissions: { scopes: readonly string[]; grantedScopes: readonly string[] } = {
+    scopes: MCP_SCOPES,
+    grantedScopes: [],
+  },
   photos?: RecipePhotoStorage,
 ) {
   const server = new McpServer({ name: "quick-pantry", version: "1.0.0" });
@@ -143,9 +159,16 @@ export function createServer(
     });
     return { ...config, _meta };
   }
-  const permissionError = (scope: (typeof MCP_SCOPES)[number]) => scopes.includes(scope) ? null : {
-    ...toolError(`Quick Pantry requires the ${scope} permission for this tool.`),
-    _meta: { "mcp/www_authenticate": [mcpAuthChallenge(origin, scope)] },
+  const permissionError = (scope: (typeof MCP_SCOPES)[number]) => {
+    if (permissions.scopes.includes(scope)) return null;
+    // Better Auth replaces the consent scope list on approval. Keep existing grants in the request.
+    const requested = OAUTH_SCOPES
+      .filter((candidate) => candidate === scope || permissions.grantedScopes.includes(candidate))
+      .join(" ");
+    return {
+      ...toolError(`Quick Pantry requires the ${scope} permission for this tool.`),
+      _meta: { "mcp/www_authenticate": [mcpAuthChallenge(origin, requested)] },
+    };
   };
 
   const queueIndexSync = (recipeIds: string[]) =>
@@ -441,6 +464,94 @@ export function createServer(
     },
   );
 
+  async function runOrderTool(
+    scope: "orders:read" | "orders:write",
+    errorMessage: string,
+    run: () => Promise<Record<string, unknown>>,
+  ) {
+    const denied = permissionError(scope);
+    if (denied) return denied;
+    if (await isRateLimited(rateLimit, userId)) {
+      return toolError("Too many requests. Please try again later.");
+    }
+    try {
+      const result = await run();
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(result) }],
+        structuredContent: result,
+      };
+    } catch (error) {
+      if (error instanceof OrderError) return toolError(error.message);
+      // Database errors can include customer contact information in SQL parameters.
+      console.error("Unexpected MCP order error:", errorMessage);
+      return toolError(errorMessage);
+    }
+  }
+
+  const orderReadAnnotations = {
+    readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+  };
+
+  server.registerTool(
+    "list_orders",
+    toolConfig("list_orders", "orders:read", {
+      title: "List customer orders",
+      description: "List the authenticated user's customer orders, newest first. Optionally filter by status. Pass nextCursor as cursor with the same filter to fetch the next page. Use get_order for customer contact, delivery details, and recipe batches.",
+      inputSchema: listOrdersToolSchema,
+      outputSchema: orderListOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    (input) => runOrderTool("orders:read", "Could not list orders.",
+      () => listOrders(db, userId, origin, input)),
+  );
+
+  server.registerTool(
+    "get_order",
+    toolConfig("get_order", "orders:read", {
+      title: "Get customer order",
+      description: "Get one of the authenticated user's customer orders by ID, including its status, recipe batches, packaging materials, notes, and customer details.",
+      inputSchema: getOrderToolSchema,
+      outputSchema: orderDetailsOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    ({ orderId }) => runOrderTool("orders:read", "Could not get the order.",
+      () => getOrder(db, userId, origin, orderId)),
+  );
+
+  server.registerTool(
+    "create_order",
+    toolConfig("create_order", "orders:write", {
+      title: "Create draft customer order",
+      description: "Save a draft customer order in Quick Pantry. Use search_recipes to resolve saved recipe IDs and supply batches (0.5 or a whole number from 1 to 10) for each. Enter the customer total in cents. Reuse the same requestId and inputs when retrying.",
+      inputSchema: createOrderToolSchema,
+      outputSchema: orderLinkOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ requestId, ...input }) => runOrderTool("orders:write", "Could not create the order.", async () => {
+      const { id } = await createOrder(db, userId, {
+        ...input,
+        status: "DRAFT",
+        deliveryAddress: input.fulfillmentMethod === "DELIVERY" ? input.deliveryAddress : null,
+      }, requestId.toLowerCase());
+      return orderLink(id, origin);
+    }),
+  );
+
+  server.registerTool(
+    "update_order_status",
+    toolConfig("update_order_status", "orders:write", {
+      title: "Update customer order status",
+      description: "Set the status of one of the authenticated user's saved customer orders. Confirm which order and status the user wants to set before calling. This updates the record in Quick Pantry.",
+      inputSchema: updateOrderStatusToolSchema,
+      outputSchema: orderStatusOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ orderId, status }) => runOrderTool("orders:write", "Could not update the order status.", async () => {
+      const saved = await updateOrderStatus(db, userId, { id: orderId, status });
+      return { ...orderLink(saved.id, origin), status: saved.status };
+    }),
+  );
+
   // MCP SDK v2's registration config does not retain OpenAI's root securitySchemes extension.
   server.server.setRequestHandler("tools/list", async () => ({ tools: advertisedTools }));
   return server;
@@ -466,7 +577,7 @@ export async function handleMcpRequest(
       createServer(db, auth.userId, origin, env.AI_RATE_LIMIT, {
         env,
         waitUntil: ctx.waitUntil.bind(ctx),
-      }, auth.scopes, { bucket: env.RECIPE_PHOTOS }),
+      }, auth, { bucket: env.RECIPE_PHOTOS }),
     {
       route: "/mcp",
       authContext: { props: { userId: auth.userId, scopes: auth.scopes } },
