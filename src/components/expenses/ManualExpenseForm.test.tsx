@@ -20,7 +20,7 @@ function fillPurchase() {
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   fireEvent.change(screen.getByLabelText("Merchant"), { target: { value: "Mill" } });
   fireEvent.change(screen.getByLabelText("Purchase date"), { target: { value: "2026-12-01" } });
-  fireEvent.change(screen.getByLabelText("Total ($)"), { target: { value: "24.45" } });
+  fireEvent.change(screen.getByLabelText("Total ($)"), { target: { value: "2445" } });
 }
 
 it("submits the entered total as one confirmed business line via the keyboard", async () => {
@@ -52,7 +52,7 @@ it("initializes from existing values, lets the user override the item name, and 
     itemName: "Flour", merchant: "Mill", purchaseDate: "2026-12-01", categoryId: "default-ingredients",
     totalMinor: 1250,
   }} />);
-  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "12.5");
+  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "12.50");
   expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-01");
   expect(screen.getByLabelText("Name")).toHaveProperty("value", "Flour");
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
@@ -68,6 +68,7 @@ it("initializes from existing values, lets the user override the item name, and 
   vi.setSystemTime(new Date(2026, 11, 4, 0, 30));
   fireEvent.click(screen.getByRole("button", { name: "Add another expense" }));
   expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-04");
+  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "00.00");
   const itemName = screen.getByLabelText("Name");
   expect(itemName).toHaveProperty("value", "");
   await waitFor(() => expect(document.activeElement).toBe(itemName));
@@ -91,20 +92,46 @@ it("rejects a blank item name and keeps the purchase details", async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
-it("keeps invalid amount and date inputs available for correction", async () => {
+it("fills cents first, rejects non-digit input and unsafe totals, and supports correction", async () => {
+  const user = userEvent.setup();
+  render(<ManualExpenseForm categories={categories} />);
+  const amount = screen.getByLabelText("Total ($)");
+  expect(amount).toHaveProperty("value", "00.00");
+  expect(amount).toHaveProperty("inputMode", "numeric");
+  await user.click(amount);
+  for (const [digit, display] of [["1", "00.01"], ["2", "00.12"], ["3", "01.23"], ["4", "12.34"]]) {
+    await user.keyboard(digit);
+    expect(amount).toHaveProperty("value", display);
+  }
+  await user.keyboard("a,-.");
+  expect(amount).toHaveProperty("value", "12.34");
+  await user.paste("98.76");
+  expect(amount).toHaveProperty("value", "12.34");
+  await user.keyboard("{Backspace}");
+  expect(amount).toHaveProperty("value", "01.23");
+  (amount as HTMLInputElement).select();
+  await user.paste("9007199254740992");
+  expect(amount).toHaveProperty("value", "01.23");
+  (amount as HTMLInputElement).select();
+  await user.paste("9876");
+  expect(amount).toHaveProperty("value", "98.76");
+});
+
+it("requires an entered total and preserves it if the purchase date is invalid", async () => {
   render(<ManualExpenseForm categories={categories} />);
   fillPurchase();
   const amount = screen.getByLabelText("Total ($)");
   const date = screen.getByLabelText("Purchase date");
   const form = screen.getByRole("button", { name: "Save expense" }).closest("form")!;
-  fireEvent.change(amount, { target: { value: "25.001" } });
+  fireEvent.change(amount, { target: { value: "" } });
   fireEvent.submit(form);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/up to two decimal places/);
-  expect(amount).toHaveProperty("value", "25.001");
+  expect((await screen.findByRole("alert")).textContent).toBe("Enter a total.");
+  expect(amount).toHaveProperty("value", "00.00");
+  fireEvent.change(amount, { target: { value: "2500" } });
   fireEvent.change(date, { target: { value: "2026-02-30" } });
   fireEvent.submit(form);
   expect(screen.getByRole("alert").textContent).toBe("Enter a valid purchase date.");
-  expect(amount).toHaveProperty("value", "25.001");
+  expect(amount).toHaveProperty("value", "25.00");
   expect(save).not.toHaveBeenCalled();
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { actions } from "astro:actions";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -6,7 +6,7 @@ import { MobileFormActions, mobileFormActionButtonClass } from "@/components/ui/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { expenseCreateSchema } from "@/features/expenses/expenses.schemas";
-import { centsToDollarsInput, dollarsInputToCents, formatDollars } from "@/lib/money";
+import { formatDollars } from "@/lib/money";
 import { getSafeActionErrorMessage } from "@/lib/safe-action-error";
 
 type InitialExpense = {
@@ -40,9 +40,9 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   const [itemName, setItemName] = useState(initialExpense.itemName ?? "");
   const [categoryId, setCategoryId] = useState(initialExpense.categoryId ?? NO_CATEGORY);
   const [notes, setNotes] = useState(initialExpense.notes ?? "");
-  const [total, setTotal] = useState(() =>
-    initialExpense.totalMinor == null ? "" : centsToDollarsInput(initialExpense.totalMinor),
-  );
+  const [totalMinor, setTotalMinor] = useState(initialExpense.totalMinor ?? null);
+  const totalDigits = String(totalMinor ?? 0).padStart(4, "0");
+  const total = `${totalDigits.slice(0, -2)}.${totalDigits.slice(-2)}`;
   const [submitting, setSubmitting] = useState(false);
   const [needsRetry, setNeedsRetry] = useState(false);
   const [savedTotal, setSavedTotal] = useState<number | null>(null);
@@ -58,6 +58,16 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     setPurchaseDate((date) => date === undefined ? localDate : date);
   }, []);
 
+  function changeTotal(event: ChangeEvent<HTMLInputElement>) {
+    const { value } = event.currentTarget;
+    const { data } = event.nativeEvent as InputEvent;
+    if ((data && /\D/.test(data)) || !/^\d*\.?\d*$/.test(value)) return;
+
+    const digits = value.replace(".", "");
+    const cents = Number(digits);
+    if (Number.isSafeInteger(cents)) setTotalMinor(digits ? cents : null);
+  }
+
   function showError(message: string) {
     setError(message);
     requestAnimationFrame(() => feedbackRef.current?.focus());
@@ -71,8 +81,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     if (!purchaseDate || !expenseCreateSchema.shape.purchaseDate.safeParse(purchaseDate).success) {
       return showError("Enter a valid purchase date.");
     }
-    const totalMinor = dollarsInputToCents(total);
-    if (totalMinor === null) return showError("Enter a total with up to two decimal places.");
+    if (totalMinor === null) return showError("Enter a total.");
 
     requestId.current ??= crypto.randomUUID();
     const validation = expenseCreateSchema.safeParse({
@@ -127,7 +136,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     setItemName("");
     setCategoryId(NO_CATEGORY);
     setNotes("");
-    setTotal("");
+    setTotalMinor(null);
     requestAnimationFrame(() => itemNameRef.current?.focus());
   }
 
@@ -167,7 +176,30 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
           </div>
           <div className="space-y-1.5">
             <label htmlFor={`${formId}-total`} className="text-sm font-medium">Total ($)</label>
-            <Input id={`${formId}-total`} inputMode="decimal" required maxLength={20} value={total} onChange={(e) => setTotal(e.target.value)} className="min-h-11" />
+            <div className="relative">
+              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground">$</span>
+              <Input
+                id={`${formId}-total`}
+                inputMode="numeric"
+                required
+                value={total}
+                onChange={changeTotal}
+                onFocus={(event) => {
+                  const input = event.currentTarget;
+                  input.setSelectionRange(input.value.length, input.value.length);
+                }}
+                onClick={(event) => {
+                  const input = event.currentTarget;
+                  if (input.selectionStart === input.selectionEnd) {
+                    input.setSelectionRange(input.value.length, input.value.length);
+                  }
+                }}
+                onPaste={(event) => {
+                  if (!/^\d+$/.test(event.clipboardData.getData("text"))) event.preventDefault();
+                }}
+                className="min-h-11 pl-7 tabular-nums"
+              />
+            </div>
           </div>
           <div className="space-y-1.5">
             <label htmlFor={`${formId}-category`} className="text-sm font-medium">Category</label>
