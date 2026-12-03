@@ -81,7 +81,7 @@ it("keeps existing and new recipes private and reserves assigned slugs after unp
     .toThrow(/UNIQUE constraint failed: Recipe.publicSlug/);
 });
 
-it("adds order permissions to the ChatGPT registration without changing existing consent or orders", () => {
+it("lets the running Worker choose ChatGPT scopes without changing existing consent or orders", () => {
   const migration = "0019_mcp_order_requests.sql";
   const db = databaseBefore(migration);
   const priorScopes = '["recipes:read","recipes:write","meal-plans:write","offline_access"]';
@@ -105,7 +105,7 @@ it("adds order permissions to the ChatGPT registration without changing existing
   const expectedScopes = [...JSON.parse(priorScopes), "orders:read", "orders:write"].sort();
   const client = db.prepare("SELECT scopes FROM oauthClient WHERE id = ?");
   const resource = db.prepare("SELECT allowedScopes FROM oauthResource WHERE id = ?");
-  expect(JSON.parse(client.get("client")!.scopes as string).sort()).toEqual(expectedScopes);
+  expect(client.get("client")).toEqual({ scopes: null });
   expect(JSON.parse(resource.get("pantry")!.allowedScopes as string).sort()).toEqual(expectedScopes);
   expect(client.get("other")).toEqual({ scopes: priorScopes });
   expect(resource.get("other")).toEqual({ allowedScopes: priorScopes });

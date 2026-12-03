@@ -213,6 +213,21 @@ describe("Quick Pantry OAuth", () => {
     expect(internal.status).toBe(404);
   });
 
+  it("uses the running Worker's scope list for ChatGPT connections that omit scope", async () => {
+    const { db, auth, origin, admin, owner, authorization, approve, exchange } = await setup();
+    expect(await db.query.oauthClient.findFirst()).toMatchObject({ scopes: null });
+    await db.update(oauthClient).set({ scopes: JSON.stringify(["recipes:read", "offline_access"]) });
+    await configureChatgptClient(db, auth, new Headers({ cookie: admin.cookie }), origin, redirectUri);
+    expect(await db.query.oauthClient.findFirst()).toMatchObject({ scopes: null });
+
+    const request = await authorization();
+    request.url.searchParams.delete("scope");
+    const response = await exchange(await approve(owner, request));
+    expect(response.status).toBe(200);
+    const token = await response.json() as Tokens;
+    expect(token.scope.split(" ").sort()).toEqual([...OAUTH_SCOPES].sort());
+  });
+
   it("advertises pre-registered public-client support without opening dynamic registration", async () => {
     const { db, auth, post } = await setup();
     const metadata = await auth.api.getOAuthServerConfig();

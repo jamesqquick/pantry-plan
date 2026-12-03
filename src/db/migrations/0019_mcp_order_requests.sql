@@ -8,17 +8,12 @@ CREATE TABLE `McpOrderRequest` (
 );
 --> statement-breakpoint
 CREATE INDEX `Order_userId_createdAt_id_idx` ON `Order` (`userId`,`createdAt`,`id`);--> statement-breakpoint
--- Expand the registered client and resource policies. Existing grants and tokens still need consent.
+-- Let the running Worker define the client's scopes, including during rollback.
 UPDATE `oauthClient`
-SET `scopes` = (
-  SELECT json_group_array(value) FROM (
-    SELECT value FROM json_each(`oauthClient`.`scopes`)
-    UNION SELECT 'orders:read'
-    UNION SELECT 'orders:write'
-  )
-)
-WHERE `clientId` = 'quick-pantry-chatgpt' AND `scopes` IS NOT NULL;
+SET `scopes` = NULL
+WHERE `clientId` = 'quick-pantry-chatgpt';
 --> statement-breakpoint
+-- Existing grants and tokens still need consent for the new resource scopes.
 UPDATE `oauthResource`
 SET `allowedScopes` = (
   SELECT json_group_array(value) FROM (
