@@ -14,6 +14,7 @@ beforeEach(() => save.mockReset());
 afterEach(cleanup);
 
 function fillPurchase() {
+  fireEvent.change(screen.getByLabelText("Item name"), { target: { value: "Bread flour" } });
   fireEvent.change(screen.getByLabelText("Merchant"), { target: { value: "Mill" } });
   fireEvent.change(screen.getByLabelText("Purchase date"), { target: { value: "2026-12-01" } });
   fireEvent.change(screen.getByLabelText("Total ($)"), { target: { value: "24.45" } });
@@ -26,7 +27,8 @@ it("submits the entered total as one confirmed business line via the keyboard", 
   fillPurchase();
   fireEvent.change(screen.getByLabelText(/^Notes/), { target: { value: "December flour" } });
   expect(screen.queryByLabelText(/tax|discount|fees/i)).toBeNull();
-  screen.getByLabelText("Merchant").focus();
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByLabelText("Item name"));
   await user.keyboard("{Enter}");
 
   expect(await screen.findByText("Expense saved")).toBeTruthy();
@@ -35,7 +37,7 @@ it("submits the entered total as one confirmed business line via the keyboard", 
     requestId: expect.any(String), merchant: "Mill", purchaseDate: "2026-12-01", currency: "USD",
     source: "manual", status: "confirmed", notes: "December flour",
     sharedAdjustments: { taxMinor: 0, discountMinor: 0, feesMinor: 0 },
-    lines: [{ name: "Purchase from Mill", categoryId: null, lineTotalMinor: 2445, isBusiness: true }],
+    lines: [{ name: "Bread flour", categoryId: null, lineTotalMinor: 2445, isBusiness: true }],
   }));
 });
 
@@ -43,11 +45,11 @@ it("initializes from existing values, lets the user override the item name, and 
   let finish!: (value: typeof saved) => void;
   save.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   render(<ManualExpenseForm categories={categories} initialExpense={{
-    merchant: "Mill", purchaseDate: "2026-12-01", categoryId: "default-ingredients",
+    itemName: "Flour", merchant: "Mill", purchaseDate: "2026-12-01", categoryId: "default-ingredients",
     totalMinor: 1250,
   }} />);
   expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "12.5");
-  expect(screen.getByText("If left blank, the item will be named “Ingredients”.")).toBeTruthy();
+  expect(screen.getByLabelText("Item name")).toHaveProperty("value", "Flour");
   fireEvent.change(screen.getByLabelText(/^Item name/), { target: { value: "Bread flour" } });
   const button = screen.getByRole("button", { name: "Save expense" });
   const form = button.closest("form")!;
@@ -59,7 +61,21 @@ it("initializes from existing values, lets the user override the item name, and 
   finish(saved);
   expect(await screen.findByText("Expense saved")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add another expense" }));
-  expect(screen.getByLabelText("Merchant")).toHaveProperty("value", "");
+  const itemName = screen.getByLabelText("Item name");
+  expect(itemName).toHaveProperty("value", "");
+  await waitFor(() => expect(document.activeElement).toBe(itemName));
+});
+
+it("rejects a blank item name and keeps the purchase details", async () => {
+  render(<ManualExpenseForm categories={categories} />);
+  fillPurchase();
+  const itemName = screen.getByLabelText("Item name");
+  expect(itemName).toHaveProperty("required", true);
+  fireEvent.change(itemName, { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Enter the item name.");
+  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "24.45");
+  expect(save).not.toHaveBeenCalled();
 });
 
 it("keeps invalid amount and date inputs available for correction", async () => {

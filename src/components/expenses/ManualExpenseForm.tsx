@@ -43,9 +43,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   const pending = useRef(false);
   const requestId = useRef<string | null>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
-  const merchantRef = useRef<HTMLInputElement>(null);
-  const fallbackName = categories.find((category) => category.id === categoryId)?.name
-    ?? (merchant.trim() ? `Purchase from ${merchant.trim()}`.slice(0, 160) : "Business purchase");
+  const itemNameRef = useRef<HTMLInputElement>(null);
 
   function showError(message: string) {
     setError(message);
@@ -55,6 +53,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current || savedTotal !== null) return;
+    if (!itemName.trim()) return showError("Enter the item name.");
     if (!merchant.trim()) return showError("Enter the merchant name.");
     if (!purchaseDate || !expenseCreateSchema.shape.purchaseDate.safeParse(purchaseDate).success) {
       return showError("Enter a valid purchase date.");
@@ -75,7 +74,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
       lines: [{
         lineTotalMinor: totalMinor,
         isBusiness: true,
-        name: itemName.trim() || fallbackName,
+        name: itemName,
         categoryId: categoryId === NO_CATEGORY ? null : categoryId,
       }],
     });
@@ -116,7 +115,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     setCategoryId(NO_CATEGORY);
     setNotes("");
     setTotal("");
-    requestAnimationFrame(() => merchantRef.current?.focus());
+    requestAnimationFrame(() => itemNameRef.current?.focus());
   }
 
   if (savedTotal !== null) {
@@ -140,10 +139,14 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
       )}
       <fieldset disabled={submitting || needsRetry} className="min-w-0 space-y-5">
         <legend className="mb-4 font-display text-xl">Purchase details</legend>
+        <div className="space-y-1.5">
+          <label htmlFor={`${formId}-item`} className="text-sm font-medium">Item name</label>
+          <Input id={`${formId}-item`} ref={itemNameRef} required maxLength={160} value={itemName} onChange={(e) => setItemName(e.target.value)} className="min-h-11" />
+        </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label htmlFor={`${formId}-merchant`} className="text-sm font-medium">Merchant</label>
-            <Input id={`${formId}-merchant`} ref={merchantRef} required maxLength={160} value={merchant} onChange={(e) => setMerchant(e.target.value)} className="min-h-11" />
+            <Input id={`${formId}-merchant`} required maxLength={160} value={merchant} onChange={(e) => setMerchant(e.target.value)} className="min-h-11" />
           </div>
           <div className="min-w-0 space-y-1.5">
             <label htmlFor={`${formId}-date`} className="text-sm font-medium">Purchase date</label>
@@ -163,11 +166,6 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
               </SelectContent>
             </Select>
           </div>
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor={`${formId}-item`} className="text-sm font-medium">Item name <span className="font-normal text-muted-foreground">(optional)</span></label>
-          <Input id={`${formId}-item`} aria-describedby={`${formId}-item-help`} maxLength={160} value={itemName} onChange={(e) => setItemName(e.target.value)} className="min-h-11" />
-          <p id={`${formId}-item-help`} className="break-words text-sm text-muted-foreground">If left blank, the item will be named “{fallbackName}”.</p>
         </div>
         <div className="space-y-1.5">
           <label htmlFor={`${formId}-notes`} className="text-sm font-medium">Notes <span className="font-normal text-muted-foreground">(optional)</span></label>
