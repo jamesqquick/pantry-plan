@@ -11,7 +11,10 @@ const categories = [{ id: "default-ingredients", name: "Ingredients" }];
 const saved = { data: { id: "expense-1" }, error: undefined };
 
 beforeEach(() => save.mockReset());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function fillPurchase() {
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
@@ -42,6 +45,7 @@ it("submits the entered total as one confirmed business line via the keyboard", 
 });
 
 it("initializes from existing values, lets the user override the item name, and ignores repeat taps", async () => {
+  vi.setSystemTime(new Date(2026, 11, 3, 23, 30));
   let finish!: (value: typeof saved) => void;
   save.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   render(<ManualExpenseForm categories={categories} initialExpense={{
@@ -49,6 +53,7 @@ it("initializes from existing values, lets the user override the item name, and 
     totalMinor: 1250,
   }} />);
   expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "12.5");
+  expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-01");
   expect(screen.getByLabelText("Name")).toHaveProperty("value", "Flour");
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   const button = screen.getByRole("button", { name: "Save expense" });
@@ -60,10 +65,18 @@ it("initializes from existing values, lets the user override the item name, and 
   expect(save.mock.calls[0]?.[0].lines[0]).toMatchObject({ name: "Bread flour", categoryId: "default-ingredients" });
   finish(saved);
   expect(await screen.findByText("Expense saved")).toBeTruthy();
+  vi.setSystemTime(new Date(2026, 11, 4, 0, 30));
   fireEvent.click(screen.getByRole("button", { name: "Add another expense" }));
+  expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-04");
   const itemName = screen.getByLabelText("Name");
   expect(itemName).toHaveProperty("value", "");
   await waitFor(() => expect(document.activeElement).toBe(itemName));
+});
+
+it("defaults the purchase date to today in local time", () => {
+  vi.setSystemTime(new Date(2026, 11, 3, 23, 30));
+  render(<ManualExpenseForm categories={categories} />);
+  expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-03");
 });
 
 it("rejects a blank item name and keeps the purchase details", async () => {

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import { actions } from "astro:actions";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -26,10 +26,17 @@ type ManualExpenseFormProps = {
 const NO_CATEGORY = "uncategorized";
 const RETRY_ERROR = "Couldn't confirm the save. Check your connection and retry to avoid a duplicate.";
 
+function today() {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExpenseFormProps) {
   const formId = useId();
   const [merchant, setMerchant] = useState(initialExpense.merchant ?? "");
-  const [purchaseDate, setPurchaseDate] = useState(initialExpense.purchaseDate ?? "");
+  const [purchaseDate, setPurchaseDate] = useState(initialExpense.purchaseDate);
   const [itemName, setItemName] = useState(initialExpense.itemName ?? "");
   const [categoryId, setCategoryId] = useState(initialExpense.categoryId ?? NO_CATEGORY);
   const [notes, setNotes] = useState(initialExpense.notes ?? "");
@@ -44,6 +51,12 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
   const requestId = useRef<string | null>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
   const itemNameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // Use the browser's local date after hydration.
+    const localDate = today();
+    setPurchaseDate((date) => date === undefined ? localDate : date);
+  }, []);
 
   function showError(message: string) {
     setError(message);
@@ -110,7 +123,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
     requestId.current = null;
     setSavedTotal(null);
     setMerchant("");
-    setPurchaseDate("");
+    setPurchaseDate(today());
     setItemName("");
     setCategoryId(NO_CATEGORY);
     setNotes("");
@@ -150,7 +163,7 @@ export function ManualExpenseForm({ categories, initialExpense = {} }: ManualExp
           </div>
           <div className="min-w-0 space-y-1.5">
             <label htmlFor={`${formId}-date`} className="text-sm font-medium">Purchase date</label>
-            <Input id={`${formId}-date`} type="date" required value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="min-h-11" />
+            <Input id={`${formId}-date`} type="date" required value={purchaseDate ?? ""} onChange={(e) => setPurchaseDate(e.target.value)} className="min-h-11" />
           </div>
           <div className="space-y-1.5">
             <label htmlFor={`${formId}-total`} className="text-sm font-medium">Total ($)</label>
