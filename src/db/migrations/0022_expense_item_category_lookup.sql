@@ -1,0 +1,1 @@
+CREATE INDEX `ExpenseItem_expenseId_categoryId_idx` ON `ExpenseItem` (`expenseId`,`categoryId`);

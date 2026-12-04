@@ -89,6 +89,7 @@ export const expenseItem = sqliteTable(
   },
   (t) => [
     index("ExpenseItem_expenseId_sortOrder_idx").on(t.expenseId, t.sortOrder),
+    index("ExpenseItem_expenseId_categoryId_idx").on(t.expenseId, t.categoryId),
     index("ExpenseItem_categoryId_idx").on(t.categoryId),
   ]
 );

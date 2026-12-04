@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { expenseCalculationDraftSchema } from "./expense-totals";
 import { expenseCategoryNameSchema } from "./expense-category-name";
+import {
+  expenseFiltersSchema, expenseMaxOffset, expensePageSize, expenseSortSchema,
+} from "./expense-filters";
 
 const id = z.string().trim().min(1).max(100);
 const optionalText = (max: number) => z.string().trim().min(1).max(max).nullish();
@@ -33,10 +36,11 @@ export const expenseGetSchema = z.object({ id }).strict();
 export const expenseVersionSchema = expenseGetSchema.extend({
   revision: z.string().max(100),
 });
-export const expenseListSchema = z.object({
-  limit: z.number().int().min(1).max(50).default(25),
-  offset: z.number().int().min(0).max(10_000).default(0),
-}).strict().default({ limit: 25, offset: 0 });
+export const expenseListSchema = expenseFiltersSchema.safeExtend({
+  limit: z.number().int().min(1).max(50).default(expensePageSize),
+  offset: z.number().int().min(0).max(expenseMaxOffset).default(0),
+  sort: expenseSortSchema,
+}).strict().prefault({});
 export const expenseCreateSchema = editable.extend({
   // Retry a failed submission with the same ID and payload.
   requestId: id,
