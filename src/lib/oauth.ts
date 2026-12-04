@@ -4,7 +4,7 @@ import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { oauthConnection, oauthRefreshToken, session, type Db } from "@/db";
-import { CHATGPT_CLIENT_ID, getOAuthUrls, MCP_GRANT_CLAIM, OAUTH_SCOPES } from "./oauth-config";
+import { CHATGPT_CLIENT_ID, getOAuthUrls, LEGACY_MEAL_PLAN_SCOPE, MCP_GRANT_CLAIM, OAUTH_COMPATIBLE_SCOPES, OAUTH_SCOPES } from "./oauth-config";
 import { getOAuthGrantVersion } from "./oauth-connections";
 
 export { CHATGPT_CLIENT_ID, MCP_SCOPES, OAUTH_SCOPES, getOAuthUrls } from "./oauth-config";
@@ -20,9 +20,10 @@ export function createOAuthPlugins(baseURL: string, db: Db) {
   const provider = oauthProvider({
     loginPage: "/login",
     consentPage: "/oauth/consent",
-    scopes: OAUTH_SCOPES,
+    scopes: OAUTH_COMPATIBLE_SCOPES,
+    advertisedMetadata: { scopes_supported: OAUTH_SCOPES },
     grantTypes: ["authorization_code", "refresh_token"],
-    resources: [{ identifier: resource, name: "Quick Pantry MCP", allowedScopes: OAUTH_SCOPES }],
+    resources: [{ identifier: resource, name: "Quick Pantry MCP", allowedScopes: OAUTH_COMPATIBLE_SCOPES }],
     clientRegistrationDefaultResources: [resource],
     enforcePerClientResources: true,
     disableJwtPlugin: true,
@@ -50,6 +51,11 @@ export function createOAuthPlugins(baseURL: string, db: Db) {
     id: "quick-pantry-mcp-auth" as const,
     hooks: {
       before: [{
+        matcher: (ctx) => ctx.path === "/oauth2/authorize" && ctx.query?.client_id === CHATGPT_CLIENT_ID && ctx.query.scope === undefined,
+        handler: createAuthMiddleware(async (ctx) => {
+          return { context: { query: { ...ctx.query, scope: OAUTH_SCOPES.join(" ") } } };
+        }),
+      }, {
         matcher: (ctx) => ctx.path === "/oauth2/token" && ctx.body?.grant_type === "refresh_token",
         handler: createAuthMiddleware(async (ctx) => {
           if (typeof ctx.body?.refresh_token !== "string") return;
@@ -86,7 +92,9 @@ export function createOAuthPlugins(baseURL: string, db: Db) {
         if (ctx.body.token.includes(".")) throw new APIError("UNAUTHORIZED", { message: "Invalid MCP access token." });
         const payload = await getOAuthProviderApi(ctx, provider.options).requireActiveAccessToken(ctx.body.token);
         const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-        const scopes = typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : [];
+         const scopes = typeof payload.scope === "string"
+           ? payload.scope.split(" ").filter((scope) => scope && scope !== LEGACY_MEAL_PLAN_SCOPE)
+           : [];
         if (payload.iss !== issuer || !audiences.includes(resource) || !payload.sub ||
             payload.client_id !== CHATGPT_CLIENT_ID || payload.token_type !== "Bearer" || payload.cnf) {
           throw new APIError("UNAUTHORIZED", { message: "Invalid MCP access token." });

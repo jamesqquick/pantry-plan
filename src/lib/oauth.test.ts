@@ -381,7 +381,6 @@ describe("Quick Pantry OAuth", () => {
       ["create_ingredient", "recipes:write", false, false, false, false],
       ["edit_ingredient", "recipes:write", false, true, true, false],
       ["delete_ingredient", "recipes:write", false, true, true, false],
-      ["create_weekly_meal_plan", "meal-plans:write", false, true, true, false],
       ["list_orders", "orders:read", true, false, true, false],
       ["get_order", "orders:read", true, false, true, false],
       ["get_order_grocery_list", "orders:read", true, false, true, false],
@@ -447,7 +446,6 @@ describe("Quick Pantry OAuth", () => {
       ["create_recipe", "recipes:write", { title: "Unapproved", ingredients: [{ quantity: 1, unit: "CUP", displayText: "beans" }], instructions: ["Cook."] }],
       ["edit_recipe", "recipes:write", { recipeId: saved.recipeId, title: "Unapproved" }],
       ["import_recipe_from_url", "recipes:write", { url: "https://example.com/recipe" }],
-      ["create_weekly_meal_plan", "meal-plans:write", { weekStart: "2026-09-06", meals: [] }],
       ["list_orders", "orders:read", {}],
       ["get_order", "orders:read", { orderId: "example" }],
       ["get_order_grocery_list", "orders:read", { orderId: "example" }],
@@ -960,7 +958,7 @@ describe("Quick Pantry OAuth", () => {
     expect((await refresh(legacy.refresh_token, { scope: `${legacyScopes} orders:read` })).status).toBe(400);
     const { body } = await callTool(legacy.access_token, "list_orders", {});
     const requestedScopes = challengedScopes(body);
-    expect(requestedScopes.split(" ").sort()).toEqual(`${legacyScopes} orders:read`.split(" ").sort());
+    expect(requestedScopes.split(" ").sort()).toEqual("recipes:read recipes:write offline_access orders:read".split(" ").sort());
     const current = await connect(owner, requestedScopes);
     expect((await callTool(current.access_token, "list_orders", {})).body)
       .toMatchObject({ result: { structuredContent: { orders: [] } } });
@@ -970,6 +968,32 @@ describe("Quick Pantry OAuth", () => {
     }
     expect((await callTool(current.access_token, "update_order_status", { orderId: "example", status: "READY" })).body)
       .toMatchObject({ result: { isError: true, _meta: { "mcp/www_authenticate": [expect.stringContaining("orders:write")] } } });
+  });
+
+  it("hides meal planning from legacy OAuth connections and MCP keys without touching saved meals", async () => {
+    const { db, auth, origin, connect, callTool, refresh, owner, mcp } = await setup();
+    const legacy = await connect(owner, "recipes:read orders:read meal-plans:write offline_access");
+    const key = await createMcpApiKey(db, owner.id, "Existing client");
+    await db.insert(plannedMeal).values({
+      id: "saved-meal", userId: owner.id, date: new Date("2026-09-06T00:00:00Z"),
+      mealSlot: "DINNER", customLabel: "Keep this meal",
+    });
+    const before = await db.select().from(plannedMeal);
+    for (const token of [legacy.access_token, key.token]) {
+      const listed = await mcp(token, "tools/list");
+      expect(listed.body).toMatchObject({ result: { tools: expect.any(Array) } });
+      expect(JSON.stringify(listed.body)).not.toContain("create_weekly_meal_plan");
+      const hidden = await callTool(token, "create_weekly_meal_plan", { weekStart: "2026-09-06", meals: [] });
+      expect(hidden.body).toMatchObject({ error: { code: -32602, message: "Tool create_weekly_meal_plan not found" } });
+    }
+    expect(await db.select().from(plannedMeal)).toEqual(before);
+    const metadata = await auth.handler(new Request(`${origin}/api/auth/.well-known/oauth-authorization-server`));
+    expect(await metadata.json()).toMatchObject({ scopes_supported: OAUTH_SCOPES });
+    const refreshed = await refresh(legacy.refresh_token);
+    expect(refreshed.status).toBe(200);
+    const { access_token: token } = await refreshed.json() as { access_token: string };
+    expect((await callTool(token, "list_orders", {})).body)
+      .toMatchObject({ result: { structuredContent: { orders: [] } } });
   });
 
   it("lets an existing API key create, complete, list, and read orders only for its owner", async () => {
@@ -1020,7 +1044,7 @@ describe("Quick Pantry OAuth", () => {
     }
   });
 
-  it("isolates recipe search, reads, edits, and meal planning between linked accounts", async () => {
+  it("isolates recipe search, reads, and edits between linked accounts", async () => {
     const { db, signUp, connect, mcp, owner } = await setup();
     const other = await signUp("other@example.com");
     const ownerTokens = await connect(owner);
@@ -1031,13 +1055,11 @@ describe("Quick Pantry OAuth", () => {
     for (const [name, input] of [
       ["get_recipe", { recipeId: saved.recipeId }],
       ["edit_recipe", { recipeId: saved.recipeId, title: "Stolen recipe" }],
-      ["create_weekly_meal_plan", { weekStart: "2026-09-06", meals: [{ date: "2026-09-06", mealSlot: "DINNER", recipeId: saved.recipeId }] }],
     ] as const) {
       const { body } = await mcp(ownerTokens.access_token, "tools/call", { name, arguments: input });
       expect(body).toMatchObject({ result: { isError: true } });
       expect(JSON.stringify(body)).not.toContain("Other account secret recipe");
     }
-    expect(await db.query.plannedMeal.findMany()).toHaveLength(0);
     expect(await db.query.recipe.findFirst({ where: eq(recipe.id, saved.recipeId) })).toMatchObject({ userId: other.id, title: "Other account secret recipe" });
     const owned = await mcp(otherTokens.access_token, "tools/call", { name: "get_recipe", arguments: { recipeId: saved.recipeId } });
     expect(owned.body).toMatchObject({ result: { structuredContent: { id: saved.recipeId, title: "Other account secret recipe" } } });

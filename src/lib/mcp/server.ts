@@ -7,7 +7,6 @@ import { saveImportedRecipeTextOnlySchema } from "@/features/import/import.schem
 import {
   createRecipeToolSchema,
   createdRecipeOutputSchema,
-  createWeeklyMealPlanToolSchema,
   editRecipeToolSchema,
   getRecipeToolSchema,
   importRecipeFromUrlToolSchema,
@@ -16,7 +15,6 @@ import {
   searchIngredientsToolSchema,
   searchRecipesOutputSchema,
   searchRecipesToolSchema,
-  weeklyMealPlanOutputSchema,
 } from "@/features/mcp/mcp.schemas";
 import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
 import { IngredientMeasurementValidationError } from "@/features/recipes/ingredient-measurements";
@@ -54,10 +52,6 @@ import {
   recipeIdsUsingIngredient,
   type WaitUntil,
 } from "@/lib/search/recipe-index";
-import {
-  createWeeklyMealPlan,
-  WeeklyMealPlanValidationError,
-} from "./create-weekly-meal-plan";
 import {
   createOrderToolSchema,
   deleteOrderToolSchema,
@@ -574,53 +568,6 @@ export function createServer(
       const data = await deleteCatalogIngredient(db, { userId, hideForeign: true }, id);
       return { data, message: `Deleted ingredient ${id}.` };
     }),
-  );
-
-  server.registerTool(
-    "create_weekly_meal_plan",
-    toolConfig("create_weekly_meal_plan", "meal-plans:write", {
-      title: "Replace weekly meal plan",
-      description:
-        "Replace the authenticated user's entire week of planned meals with their saved recipes. Ask the user to confirm the week and replacement before calling. An empty meals list clears that week.",
-      inputSchema: createWeeklyMealPlanToolSchema,
-      outputSchema: weeklyMealPlanOutputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    }),
-    async (input) => {
-      const denied = permissionError("meal-plans:write");
-      if (denied) return denied;
-      if (await isRateLimited(rateLimit, userId)) {
-        return toolError("Too many requests. Please try again later.");
-      }
-      try {
-        const result = await createWeeklyMealPlan(db, userId, input);
-        const mealPlanUrl = new URL(
-          `/meal-plan/${result.weekStart}`,
-          origin,
-        ).toString();
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `Replaced the week starting ${result.weekStart} with ${result.mealCount} meal${result.mealCount === 1 ? "" : "s"}: ${mealPlanUrl}`,
-            },
-          ],
-          structuredContent: { ...result, mealPlanUrl },
-        };
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            message: "MCP weekly meal plan creation failed",
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        );
-        return toolError(
-          error instanceof WeeklyMealPlanValidationError
-            ? error.message
-            : "Could not create the weekly meal plan.",
-        );
-      }
-    },
   );
 
   async function runOrderTool(

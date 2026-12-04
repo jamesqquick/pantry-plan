@@ -33,7 +33,7 @@ export function OAuthConsent({ oauthQuery, scopes, email }: { oauthQuery: string
           {scopes.map((scope) => <li key={scope}>{OAUTH_SCOPE_LABELS[scope]}</li>)}
         </ul>
       </div>
-      <p className="text-body text-muted-foreground">ChatGPT will receive the recipe and meal-plan data returned by the tools you use. You can disconnect at any time in your Quick Pantry Profile.</p>
+      <p className="text-body text-muted-foreground">ChatGPT will receive the data returned by the tools you use. You can disconnect at any time in your Quick Pantry Profile.</p>
       <p className="text-body"><a className="text-primary-on-card underline" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a>{" · "}<a className="text-primary-on-card underline" href="/terms" target="_blank" rel="noopener noreferrer">Terms of service</a></p>
       {error && <p role="alert" className="text-body text-destructive">{error}</p>}
       <div className="flex flex-col gap-3 sm:flex-row-reverse">
