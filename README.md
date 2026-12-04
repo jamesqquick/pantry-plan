@@ -1,6 +1,6 @@
 # Quick Pantry
 
-Quick Pantry keeps your recipes, weekly meals, and grocery shopping in one place.
+Quick Pantry keeps your recipes, customer orders, and grocery lists in one place.
 
 [Open Quick Pantry](https://quickpantry.app)
 
@@ -16,11 +16,6 @@ it to your collection.
 
 Browse and search your saved recipes, filter them with tags, view ingredients
 and instructions, and edit, duplicate, or delete recipes.
-
-### Plan your week
-
-Use the weekly meal plan to assign recipes to meals and move or edit planned
-meals as your week changes.
 
 ### Build a grocery list
 
@@ -43,10 +38,9 @@ reset link by email. Transactional email is sent from `noreply@quickpantry.app`.
 1. [Create an account](https://quickpantry.app/register) or [sign in](https://quickpantry.app/login).
 2. Add your first recipe from a URL, a photo if the option is available, or manual entry.
 3. Review and save the recipe.
-4. Add recipes to a week in **Meal plan**.
-5. Create an order to generate your grocery list and cost estimate.
+4. Create an order to generate your grocery list and cost estimate.
 
-Your recipes, ingredients, meal plans, and orders are private to your account.
+Your recipes, ingredients, and orders are private to your account unless you choose to publish a recipe.
 
 ## Install on iPhone
 
@@ -105,7 +99,7 @@ keys from Profile at any time. Treat MCP keys like passwords.
 
 ### Tools
 
-These recipe and meal-planning tools accept OAuth or MCP keys:
+These recipe tools accept OAuth or MCP keys:
 
 - `create_recipe` creates a recipe in your account. Ingredients use structured
   objects with `quantity`, `unit`, `displayText`, and optional `rawText` and
@@ -142,8 +136,6 @@ These recipe and meal-planning tools accept OAuth or MCP keys:
   to change it. Omit `sectionName` to keep the section, or pass `null` to remove
   it. A line without `lineId` is new. If you remove a linked line, explicitly
   set `ingredientId` on each new line so links cannot be dropped by accident.
-- `create_weekly_meal_plan` replaces a week with saved recipe IDs. Use
-  `search_recipes` and `create_recipe` first when a recipe is not already saved.
 
 Customer order tools also accept MCP keys. If you use ChatGPT with OAuth,
 reconnect to grant the order permissions.

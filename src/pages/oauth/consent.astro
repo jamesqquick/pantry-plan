@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { createDb, oauthClient } from "@/db";
 import AuthLayout from "@/layouts/AuthLayout.astro";
 import { OAuthConsent } from "@/components/auth/OAuthConsent";
-import { CHATGPT_CLIENT_ID, getOAuthUrls, OAUTH_SCOPES } from "@/lib/oauth-config";
+import { CHATGPT_CLIENT_ID, getOAuthUrls, OAUTH_COMPATIBLE_SCOPES, OAUTH_SCOPES } from "@/lib/oauth-config";
 import { readSignedOAuthQuery } from "@/lib/oauth-query";
 
 export const prerender = false;
@@ -21,12 +21,13 @@ const redirectUris: unknown = client ? JSON.parse(client.redirectUris) : [];
 const valid = !!Astro.locals.user && !!client && !client.disabled && params.get("client_id") === CHATGPT_CLIENT_ID &&
   Array.isArray(redirectUris) && redirectUris.includes(params.get("redirect_uri")) &&
   params.getAll("resource").length === 1 && params.get("resource") === getOAuthUrls(env.AUTH_URL).resource &&
-  scopes.length > 0 && scopes.every((scope) => OAUTH_SCOPES.includes(scope));
+  scopes.length > 0 && scopes.every((scope) => OAUTH_COMPATIBLE_SCOPES.includes(scope));
+const activeScopes = scopes.filter((scope) => OAUTH_SCOPES.includes(scope));
 if (!valid) Astro.response.status = 400;
 ---
 
 <AuthLayout title="Connect to ChatGPT" heading={valid ? "Connect to ChatGPT" : "Connection request unavailable"}>
-  {valid && query ? <OAuthConsent client:load oauthQuery={query} scopes={scopes} email={Astro.locals.user!.email} /> : (
+  {valid && query ? <OAuthConsent client:load oauthQuery={query} scopes={activeScopes} email={Astro.locals.user!.email} /> : (
     <p role="alert" class="text-body">This connection request is invalid or expired. Restart the connection from ChatGPT.</p>
   )}
 </AuthLayout>

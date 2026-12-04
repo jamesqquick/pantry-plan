@@ -6,6 +6,7 @@ import { isForbiddenCrossOriginRequest } from "@/lib/request-origin";
 import { DatabaseBudget, withDatabaseBudget } from "@/lib/database-timeout";
 import { databaseUnavailableResponse } from "@/lib/database-unavailable";
 import { publicRecipeSaveReturnPath } from "@/lib/recipes/public-recipe-save-intent";
+import { MEAL_PLANNING_ENABLED } from "@/features/meal-plan/availability";
 
 /**
  * Public routes — anything else requires auth.
@@ -51,6 +52,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (context.isPrerendered) return next();
 
   const { pathname } = context.url;
+  if (!MEAL_PLANNING_ENABLED && (
+    pathname === "/meal-plan" || pathname.startsWith("/meal-plan/") ||
+    context.routePattern === "/meal-plan" || context.routePattern === "/meal-plan/[weekStart]"
+  )) {
+    return new Response("Not found", { status: 404 });
+  }
   // MCP and OAuth discovery authenticate independently of browser sessions.
   if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) return next();
   const isRead = context.request.method === "GET" || context.request.method === "HEAD";

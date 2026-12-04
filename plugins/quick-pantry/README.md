@@ -2,7 +2,7 @@
 
 This package connects ChatGPT to the hosted [Quick Pantry](https://quickpantry.app)
 MCP server. Any signed-in Quick Pantry user can authorize their own account with
-OAuth. Recipe details and meal-plan links appear in normal ChatGPT responses.
+OAuth. Recipe and order links appear in normal ChatGPT responses.
 
 Publisher: James Quick. Source: [jamesqquick/pantry-plan](https://github.com/jamesqquick/pantry-plan).
 
@@ -50,7 +50,6 @@ does not validate the complete OpenAI package.
 | --- | --- |
 | `recipes:read` | `search_recipes`, `search_ingredients`, `get_recipe`, `get_ingredient` |
 | `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe`, `create_ingredient`, `edit_ingredient`, `delete_ingredient` |
-| `meal-plans:write` | `create_weekly_meal_plan` |
 | `orders:read` | `list_orders`, `get_order`, `get_order_grocery_list`, `list_materials`, `get_material` |
 | `orders:write` | `create_order`, `edit_order`, `delete_order`, `update_order_status`, `create_material`, `edit_material` |
 | `offline_access` | Allows refresh tokens for the user's OAuth grant. |
@@ -63,9 +62,7 @@ deleting saved orders.
 Search is limited to the connected account's recipes. Natural-language semantic
 search depends on the account's feature availability; title matching is the
 fallback. Recipe writes use structured ingredients. Editing a supplied ingredient
-or instruction list replaces that whole list. Quick Pantry weeks start on Sunday.
-Creating a weekly meal plan replaces the entire selected week, so the request must
-specify the intended meals.
+or instruction list replaces that whole list.
 
 Recipe creation and editing accept optional `tags` as tag names, reusing or
 creating tags within the connected account. Editing `tags` replaces all tags;
@@ -91,7 +88,7 @@ keeps estimated costs separate from what the customer was charged.
 | Token endpoint authentication | `none` |
 | Authorization flow | Authorization code with PKCE `S256` |
 | Refresh | Refresh-token grant with `offline_access` |
-| Requested scopes | `recipes:read recipes:write meal-plans:write orders:read orders:write offline_access` |
+| Requested scopes | `recipes:read recipes:write orders:read orders:write offline_access` |
 
 The package relies on OAuth discovery for authorization and token endpoints.
 Apply the application's committed D1 migrations to the target database before
@@ -150,9 +147,8 @@ account. Both should serve 2 people, and their notes should initially say
 | Tomato pasta | 200 g pasta; 1 cup tomato sauce; 1 tsp olive oil | Cook the pasta according to its package instructions. Warm the tomato sauce with the olive oil. Drain the pasta and combine it with the sauce. |
 
 Keep fixture titles unique so title search finds them without semantic search.
-Use a disposable week for the meal-plan case. Restore fixture notes and that
-week's sample data before repeating the walkthrough, and keep the reviewer account
-available for subsequent reviews.
+Restore fixture notes and remove the sample order before repeating the
+walkthrough. Keep the reviewer account available for subsequent reviews.
 
 ## Review cases
 
@@ -163,8 +159,8 @@ cover all ten tools. These are test definitions, not a record of executed ChatGP
 tests.
 
 Run all ten cases in ChatGPT with the reviewer account before submitting. Run
-the draft order case before the status update case. Check the saved recipes,
-meal plan, and order in Quick Pantry as well as the chat's
+the draft order case before the grocery list and status update cases. Check the
+saved recipes and order in Quick Pantry as well as the chat's
 response. Record the actual outcomes. Demonstrate the cases and authorization
 flow in a video walkthrough, then provide a reviewer-accessible recording URL in
 **Review details**. The package omits `demo_recording_url` until a real recording
