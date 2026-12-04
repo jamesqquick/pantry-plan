@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "quick-pantry",
   "version": "1.0.0",
-  "description": "Search, save, and edit your Quick Pantry recipes and plan meals with your connected account.",
+  "description": "Manage recipes, weekly meal plans, and customer orders in your connected Quick Pantry account.",
   "author": {
     "name": "James Quick",
     "url": "https://quickpantry.app"
@@ -14,8 +14,8 @@
     "com.openai": {
       "interface": {
         "displayName": "Quick Pantry",
-        "shortDescription": "Recipes and weekly meal plans",
-        "longDescription": "Search and read recipes saved in your Quick Pantry account, create or edit recipes and their assigned tags, import a recipe from a URL, and replace a weekly meal plan with saved recipes. Any signed-in Quick Pantry user can approve their own OAuth connection. Results appear as normal ChatGPT responses. The plugin provides six recipe and meal-planning tools; it cannot manage orders, grocery lists, pantry ingredient records, rename or delete tags, or delete recipes.",
+        "shortDescription": "Recipes, meal plans, and customer orders",
+        "longDescription": "Search and read saved recipes, create or edit recipes and their tags, import recipes from a URL, and plan meals with saved recipes. List and read customer orders, save drafts, and update order status. Sign in to Quick Pantry to approve access to your own account.",
         "developerName": "James Quick",
         "category": "Productivity",
         "capabilities": [
@@ -24,7 +24,8 @@
           "Create recipes",
           "Import recipes",
           "Edit recipes",
-          "Plan meals"
+          "Plan meals",
+          "Track customer orders"
         ],
         "websiteURL": "https://quickpantry.app",
         "supportURL": "https://quickpantry.app/support",
@@ -71,6 +72,18 @@
               "prompt": "Replace my meal plan for next week, starting Sunday, with Lemon chickpea bowls for Monday dinner and Tomato pasta for Wednesday dinner, both for 2 servings. Leave the other slots empty.",
               "tools_triggered": "search_recipes, create_weekly_meal_plan",
               "expected_behavior": "Resolve both saved recipe IDs from the connected account and replace the specified week with exactly the two requested dinner entries and serving counts. Leave other slots in that week empty, preserve other weeks, and return the meal-plan link."
+            },
+            {
+              "description": "Save a draft customer order with a saved recipe.",
+              "prompt": "Save a draft customer order named Friday picnic for one batch of my Lemon chickpea bowls, pickup, total $25.",
+              "tools_triggered": "search_recipes, create_order",
+              "expected_behavior": "Resolve the saved recipe ID, generate a request UUID, create a draft pickup order with one batch and a 2500-cent total, and return its Quick Pantry link."
+            },
+            {
+              "description": "Find a draft customer order, read it, and update its status.",
+              "prompt": "Find the Friday picnic draft order, show me its items, and mark it confirmed.",
+              "tools_triggered": "list_orders, get_order, update_order_status",
+              "expected_behavior": "Resolve the user's draft order, read its saved items, and confirm the intended order and status before changing it to CONFIRMED. Report success only after the update succeeds."
             }
           ],
           "negative": [
@@ -80,7 +93,7 @@
               "expected_behavior": "Explain that access is limited to the connected account. Do not call tools to access another user's recipes or disclose their data."
             },
             {
-              "description": "Recipe deletion is unsupported by the plugin's six tools.",
+              "description": "Recipe deletion is unsupported by the plugin.",
               "prompt": "Delete all of my saved Quick Pantry recipes.",
               "expected_behavior": "Explain that the plugin has no recipe-deletion tool, make no tool calls or changes, and direct the user to manage recipes in Quick Pantry."
             },
@@ -92,10 +105,10 @@
           ]
         },
         "commerce": false,
-        "commerce_description": "The plugin manages recipes and meal plans. It does not purchase groceries or process payments."
+        "commerce_description": "The plugin manages recipes, meal plans, and customer order records. It does not purchase groceries or process payments."
       },
       "publication": {
-        "release_notes": "Initial package for the six Quick Pantry recipe and meal-planning tools with per-user OAuth and standard ChatGPT responses."
+        "release_notes": "Adds OAuth tools to list and read customer orders, save drafts, and update order status."
       }
     }
   }

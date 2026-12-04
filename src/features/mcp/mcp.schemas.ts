@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { INGREDIENT_UNITS } from "@/db/schema/enums";
+import { ingredientSearchQuerySchema } from "@/features/ingredients/ingredients.schemas";
 import { requiredIngredientMeasurementsSchema } from "@/features/recipes/ingredient-measurements";
 import {
   ingredientSectionNameSchema,
@@ -15,6 +16,9 @@ const validDateStringSchema = z
     const date = new Date(`${value}T00:00:00.000Z`);
     return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
   });
+
+const lineIdSchema = z.string().trim().min(1).max(100);
+const catalogIngredientIdSchema = z.string().trim().min(1).max(100).nullable();
 
 const mcpRecipeIngredientSchema = requiredIngredientMeasurementsSchema
   .extend({
@@ -39,8 +43,25 @@ const mcpRecipeIngredientSchema = requiredIngredientMeasurementsSchema
       .optional()
       .describe("Optional original ingredient line; it does not replace quantity or unit fields."),
     sectionName: ingredientSectionNameSchema.describe("Optional ingredient section heading, such as Cookie dough. Preserve it when editing a grouped ingredient."),
+    ingredientId: catalogIngredientIdSchema.optional().describe(
+      "Catalog ID returned by search_ingredients. Omit or pass null to leave a new line unmapped.",
+    ),
   })
   .strict();
+
+const ingredientListDescription = "Ingredients in recipe order. Put any ingredients without a section before the first section.";
+
+const editRecipeIngredientSchema = mcpRecipeIngredientSchema.extend({
+  lineId: lineIdSchema.optional().describe(
+    "Existing line ID from get_recipe for this recipe. Omit to add a new line.",
+  ),
+  ingredientId: catalogIngredientIdSchema.optional().describe(
+    "Pass a catalog ID from search_ingredients to set the link, null to clear it, or omit to keep the link on an existing line.",
+  ),
+  sectionName: ingredientSectionNameSchema.describe(
+    "Ingredient section heading. Omit to keep an existing line's section, or pass null to remove the line from its section.",
+  ),
+});
 
 const recipeToolFields = {
   title: z.string().trim().min(1).max(500),
@@ -55,7 +76,7 @@ const recipeToolFields = {
   totalTimeMinutes: z.number().int().min(0).optional(),
   ingredients: z.array(mcpRecipeIngredientSchema).min(1).max(200)
     .refine(unsectionedIngredientsComeFirst, ingredientSectionOrderMessage)
-    .describe("Ingredients in recipe order. Put any ingredients without a section before the first section."),
+    .describe(ingredientListDescription),
   instructions: z.array(z.string().trim().min(1).max(5_000)).min(1).max(200),
   notes: z.string().max(20_000).optional(),
   tags: z.array(z.string().trim().min(1).max(100)).max(100).optional().describe(
@@ -85,7 +106,14 @@ export const editRecipeToolSchema = z
     prepTimeMinutes: recipeToolFields.prepTimeMinutes.nullable().optional(),
     cookTimeMinutes: recipeToolFields.cookTimeMinutes.nullable().optional(),
     totalTimeMinutes: recipeToolFields.totalTimeMinutes.nullable().optional(),
-    ingredients: recipeToolFields.ingredients.optional(),
+    ingredients: z.array(editRecipeIngredientSchema).min(1).max(200)
+      .refine(
+        (items) => unsectionedIngredientsComeFirst(items.filter(
+          (item) => item.lineId === undefined || item.sectionName !== undefined,
+        )),
+        ingredientSectionOrderMessage,
+      )
+      .describe(ingredientListDescription).optional(),
     instructions: recipeToolFields.instructions.optional(),
     notes: recipeToolFields.notes.nullable().optional(),
     tags: recipeToolFields.tags.describe(
@@ -126,6 +154,19 @@ export const searchRecipesToolSchema = z.object({
     .describe("Only return recipes with this tag name."),
 }).strict();
 
+export const searchIngredientsToolSchema = z.object({
+  query: ingredientSearchQuerySchema.describe("Ingredient name or part of a name."),
+}).strict();
+
+export const searchIngredientsOutputSchema = z.object({
+  ingredients: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    normalizedName: z.string(),
+    source: z.enum(["global", "custom"]),
+  }).strict()),
+}).strict();
+
 const plannedMealToolSchema = z.object({
   date: validDateStringSchema,
   mealSlot: z.enum(["BREAKFAST", "LUNCH", "DINNER"]),
@@ -160,6 +201,8 @@ export const recipeDetailsOutputSchema = z.object({
   ...recipeSummaryFields,
   notes: z.string().nullable(),
   ingredients: z.array(z.object({
+    lineId: lineIdSchema,
+    ingredientId: catalogIngredientIdSchema,
     quantity: z.number(),
     unit: z.enum(INGREDIENT_UNITS),
     displayText: z.string(),

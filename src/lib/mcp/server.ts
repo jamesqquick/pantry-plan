@@ -12,16 +12,33 @@ import {
   getRecipeToolSchema,
   importRecipeFromUrlToolSchema,
   recipeDetailsOutputSchema,
+  searchIngredientsOutputSchema,
+  searchIngredientsToolSchema,
   searchRecipesOutputSchema,
   searchRecipesToolSchema,
   weeklyMealPlanOutputSchema,
 } from "@/features/mcp/mcp.schemas";
 import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
 import { IngredientMeasurementValidationError } from "@/features/recipes/ingredient-measurements";
+import { IngredientReferenceError, searchIngredientCatalog } from "@/lib/ingredients/catalog";
+import {
+  createCatalogIngredient,
+  deleteCatalogIngredient,
+  getCatalogIngredient,
+  IngredientCatalogError,
+  updateCatalogIngredient,
+} from "@/lib/ingredients/manage-catalog";
+import {
+  createIngredientToolSchema,
+  editIngredientToolSchema,
+  ingredientDetailsOutputSchema,
+  ingredientIdOutputSchema,
+  ingredientIdToolSchema,
+} from "@/features/mcp/ingredient-tools.schemas";
 import { parseRecipeFromUrl } from "@/lib/parse/parse-recipe";
 import { isSafeHttpUrl } from "@/lib/url";
 import { authenticateMcpRequest, mcpAuthChallenge } from "./auth";
-import { MCP_SCOPES } from "@/lib/oauth";
+import { MCP_SCOPES, OAUTH_SCOPES } from "@/lib/oauth-config";
 import { searchRecipes } from "./search-recipes";
 import { createMcpRecipe } from "./create-recipe";
 import { RecipePhotoStorageUnavailableError } from "./create-recipe";
@@ -29,16 +46,31 @@ import { editMcpRecipe } from "./edit-recipe";
 import { RecipePhotoValidationError, type RecipePhotoStorage } from "@/lib/recipes/recipe-photos";
 import { getMcpRecipe } from "./get-recipe";
 import { RecipeNotFoundError, TagNotFoundError } from "./recipe-errors";
+import { RecipeIngredientLineError } from "./recipe-ingredients";
 import { getBooleanFlag } from "@/lib/feature-flags";
 import {
   getRecipeSearchInstance,
   queueRecipeIndexSync,
+  recipeIdsUsingIngredient,
   type WaitUntil,
 } from "@/lib/search/recipe-index";
 import {
   createWeeklyMealPlan,
   WeeklyMealPlanValidationError,
 } from "./create-weekly-meal-plan";
+import {
+  createOrderToolSchema,
+  getOrderToolSchema,
+  listOrdersToolSchema,
+  orderDetailsOutputSchema,
+  orderLinkOutputSchema,
+  orderListOutputSchema,
+  orderStatusOutputSchema,
+  updateOrderStatusToolSchema,
+} from "@/features/mcp/order-tools.schemas";
+import { OrderError } from "@/features/orders/orders.errors";
+import { createOrder, updateOrderStatus } from "@/features/orders/orders.server";
+import { getOrder, listOrders, orderLink } from "./read-orders";
 
 function toolError(message: string) {
   return {
@@ -121,7 +153,10 @@ export function createServer(
   origin: string,
   rateLimit: RateLimit | undefined,
   search?: McpSearchContext,
-  scopes: readonly string[] = MCP_SCOPES,
+  permissions: { scopes: readonly string[]; grantedScopes: readonly string[] } = {
+    scopes: MCP_SCOPES,
+    grantedScopes: [],
+  },
   photos?: RecipePhotoStorage,
 ) {
   const server = new McpServer({ name: "quick-pantry", version: "1.0.0" });
@@ -143,22 +178,49 @@ export function createServer(
     });
     return { ...config, _meta };
   }
-  const permissionError = (scope: (typeof MCP_SCOPES)[number]) => scopes.includes(scope) ? null : {
-    ...toolError(`Quick Pantry requires the ${scope} permission for this tool.`),
-    _meta: { "mcp/www_authenticate": [mcpAuthChallenge(origin, scope)] },
+  const permissionError = (scope: (typeof MCP_SCOPES)[number]) => {
+    if (permissions.scopes.includes(scope)) return null;
+    // Better Auth replaces the consent scope list on approval. Keep existing grants in the request.
+    const requested = OAUTH_SCOPES
+      .filter((candidate) => candidate === scope || permissions.grantedScopes.includes(candidate))
+      .join(" ");
+    return {
+      ...toolError(`Quick Pantry requires the ${scope} permission for this tool.`),
+      _meta: { "mcp/www_authenticate": [mcpAuthChallenge(origin, requested)] },
+    };
   };
 
   const queueIndexSync = (recipeIds: string[]) =>
     search
       ? queueRecipeIndexSync(db, search.env, search.waitUntil, recipeIds)
-      : Promise.resolve();
+      : Promise.resolve(true);
+
+  async function ingredientResult(
+    scope: "recipes:read" | "recipes:write",
+    failureMessage: string,
+    operation: () => Promise<{ data: { id: string }; message: string }>,
+  ) {
+    const denied = permissionError(scope);
+    if (denied) return denied;
+    if (await isRateLimited(rateLimit, userId)) return toolError("Too many requests. Please try again later.");
+    try {
+      const { data, message } = await operation();
+      return { content: [{ type: "text" as const, text: message }], structuredContent: data };
+    } catch (error) {
+      if (error instanceof IngredientCatalogError) {
+        return toolError(error.message);
+      }
+      console.error(JSON.stringify({ message: failureMessage }));
+      return toolError(failureMessage);
+    }
+  }
 
   server.registerTool(
     "create_recipe",
     toolConfig("create_recipe", "recipes:write", {
       title: "Create recipe",
       description:
-        "Create a recipe in the authenticated user's Quick Pantry account. Optionally supply tags as names; existing account tags are reused and missing tags are created. Provide each ingredient's quantity, unit, and displayText as separate fields, for example { quantity: 2, unit: \"CUP\", displayText: \"flour\" }. Do not include measurements only in ingredient text; this tool does not parse them.",
+        "Create a recipe in the authenticated user's Quick Pantry account. Optionally supply tags as names; existing account tags are reused and missing tags are created. Provide each ingredient's quantity, unit, and displayText as separate fields, for example { quantity: 2, unit: \"CUP\", displayText: \"flour\" }. Do not include measurements only in ingredient text; this tool does not parse them. Set ingredientId using search_ingredients to link a line, or leave it unmapped with null or omission.",
       inputSchema: createRecipeToolSchema,
       outputSchema: createdRecipeOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -174,7 +236,7 @@ export function createServer(
         await queueIndexSync([result.recipeId]);
         return createRecipeResult(origin, result.recipeId, input.title);
       } catch (error) {
-        if (error instanceof IngredientMeasurementValidationError) {
+        if (error instanceof IngredientMeasurementValidationError || error instanceof IngredientReferenceError) {
           return toolError(error.message);
         }
         if (error instanceof RecipePhotoValidationError || error instanceof RecipePhotoStorageUnavailableError) return toolError(error.message);
@@ -194,7 +256,7 @@ export function createServer(
     toolConfig("get_recipe", "recipes:read", {
       title: "Get recipe",
       description:
-        "Get the complete editable recipe, including structured ingredients, ordered instructions, and tag names, from the authenticated user's Quick Pantry account. Quick Pantry-hosted photo URLs require the owner's browser session.",
+        "Get the complete editable recipe, including structured ingredients, ordered instructions, and tag names, from the authenticated user's Quick Pantry account. Each ingredient has a lineId for edit_recipe and an ingredientId for its catalog link, or null if unmapped. Quick Pantry-hosted photo URLs require the owner's browser session.",
       inputSchema: getRecipeToolSchema,
       outputSchema: recipeDetailsOutputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -229,10 +291,10 @@ export function createServer(
     toolConfig("edit_recipe", "recipes:write", {
       title: "Edit recipe",
       description:
-        "Partially edit a recipe in the authenticated user's Quick Pantry account. Omitted fields remain unchanged, null clears optional metadata, and supplied ingredients or instructions replace the complete ordered list. Supply tags as names to replace all tags, or an empty array to clear tags; existing account tags are reused and missing tags are created. The result includes saved tag names. Every ingredient requires an explicit quantity and supported unit, including stored ingredients when the list is omitted.",
+        "Partially edit a recipe in the authenticated user's Quick Pantry account. Omitted fields remain unchanged, null clears optional metadata, and supplied ingredients or instructions replace the complete ordered list. Reuse lineId from get_recipe to update a line. Omit ingredientId to keep its link, pass null to clear it, or pass a catalog ID to set it. Lines without lineId are new. If removing a linked line, explicitly set ingredientId (a catalog ID or null) on each new line. Supply tags as names to replace all tags, or an empty array to clear tags; existing account tags are reused and missing tags are created. The result includes saved tag names. Every ingredient requires an explicit quantity and supported unit, including stored ingredients when the list is omitted.",
       inputSchema: editRecipeToolSchema,
       outputSchema: recipeDetailsOutputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     }),
     async (input) => {
       const denied = permissionError("recipes:write");
@@ -246,7 +308,9 @@ export function createServer(
         const result = await getMcpRecipe(db, userId, input.recipeId, origin);
         return recipeDetailsResult(origin, result, "Updated recipe");
       } catch (error) {
-        if (error instanceof IngredientMeasurementValidationError) {
+        if (error instanceof IngredientMeasurementValidationError
+          || error instanceof IngredientReferenceError
+          || error instanceof RecipeIngredientLineError) {
           return toolError(error.message);
         }
         if (error instanceof RecipePhotoValidationError || error instanceof RecipePhotoStorageUnavailableError) return toolError(error.message);
@@ -395,6 +459,112 @@ export function createServer(
   );
 
   server.registerTool(
+    "search_ingredients",
+    toolConfig("search_ingredients", "recipes:read", {
+      title: "Search ingredient catalog",
+      description: "Search up to 25 shared and custom Quick Pantry catalog ingredients by name. Use the returned IDs to link recipe lines with create_recipe or edit_recipe.",
+      inputSchema: searchIngredientsToolSchema,
+      outputSchema: searchIngredientsOutputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }),
+    async ({ query }) => {
+      const denied = permissionError("recipes:read");
+      if (denied) return denied;
+      if (await isRateLimited(rateLimit, userId)) {
+        return toolError("Too many requests. Please try again later.");
+      }
+      try {
+        const ingredients = await searchIngredientCatalog(db, userId, query);
+        return {
+          content: [{ type: "text" as const, text: ingredients.length
+            ? ingredients.map(({ name, id, source }) => `- ${name} (${source}): ${id}`).join("\n")
+            : "No catalog ingredients found." }],
+          structuredContent: { ingredients },
+        };
+      } catch (error) {
+        console.error(JSON.stringify({
+          message: "MCP ingredient catalog search failed",
+          error: error instanceof Error ? error.message : String(error),
+        }));
+        return toolError("Could not search the ingredient catalog.");
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_ingredient",
+    toolConfig("get_ingredient", "recipes:read", {
+      title: "Get catalog ingredient",
+      description: "Read an ingredient's catalog details, purchase price and units, and conversions. Shared ingredients are read-only.",
+      inputSchema: ingredientIdToolSchema,
+      outputSchema: ingredientDetailsOutputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ id }) => ingredientResult("recipes:read", "Could not get the ingredient.", async () => {
+      const data = await getCatalogIngredient(db, userId, id);
+      return { data, message: JSON.stringify(data) };
+    }),
+  );
+
+  server.registerTool(
+    "create_ingredient",
+    toolConfig("create_ingredient", "recipes:write", {
+      title: "Create custom ingredient",
+      description: "Create an ingredient in your own catalog. Search first to avoid duplicates. Name is required; purchase and conversion details are optional. Use the returned ID to link recipe lines.",
+      inputSchema: createIngredientToolSchema,
+      outputSchema: ingredientIdOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }),
+    (input) => ingredientResult("recipes:write", "Could not create the ingredient.", async () => {
+      const data = await createCatalogIngredient(db, userId, input);
+      return { data, message: `Created "${input.name}" (${data.id}).` };
+    }),
+  );
+
+  server.registerTool(
+    "edit_ingredient",
+    toolConfig("edit_ingredient", "recipes:write", {
+      title: "Edit custom ingredient",
+      description: "Edit a custom ingredient by ID. Supply only the fields you want to change. To clear purchase or volume conversion details, pass null for all three related fields.",
+      inputSchema: editIngredientToolSchema,
+      outputSchema: ingredientIdOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    (input) => ingredientResult("recipes:write", "Could not edit the ingredient.", async () => {
+      const { id } = await updateCatalogIngredient(db, { userId, hideForeign: true }, input);
+      const message = `Updated ingredient ${id}.`;
+      if (input.name !== undefined && search) {
+        // A repeated rename can retry indexing even when the name already matches.
+        let queued = false;
+        try {
+          queued = await queueIndexSync(await recipeIdsUsingIngredient(db, id));
+        } catch {
+          console.error(JSON.stringify({ message: "Could not queue recipe search refresh after ingredient rename." }));
+        }
+        if (!queued) {
+          return { data: { id }, message: `${message} Recipe search refresh failed. Repeat the rename to retry if the current name still matches.` };
+        }
+      }
+      return { data: { id }, message };
+    }),
+  );
+
+  server.registerTool(
+    "delete_ingredient",
+    toolConfig("delete_ingredient", "recipes:write", {
+      title: "Delete custom ingredient",
+      description: "Permanently delete a custom ingredient by ID. Ask the user to confirm the specific ingredient before calling. Shared ingredients and ingredients still linked to a recipe cannot be deleted.",
+      inputSchema: ingredientIdToolSchema,
+      outputSchema: ingredientIdOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ id }) => ingredientResult("recipes:write", "Could not delete the ingredient.", async () => {
+      const data = await deleteCatalogIngredient(db, { userId, hideForeign: true }, id);
+      return { data, message: `Deleted ingredient ${id}.` };
+    }),
+  );
+
+  server.registerTool(
     "create_weekly_meal_plan",
     toolConfig("create_weekly_meal_plan", "meal-plans:write", {
       title: "Replace weekly meal plan",
@@ -441,6 +611,94 @@ export function createServer(
     },
   );
 
+  async function runOrderTool(
+    scope: "orders:read" | "orders:write",
+    errorMessage: string,
+    run: () => Promise<Record<string, unknown>>,
+  ) {
+    const denied = permissionError(scope);
+    if (denied) return denied;
+    if (await isRateLimited(rateLimit, userId)) {
+      return toolError("Too many requests. Please try again later.");
+    }
+    try {
+      const result = await run();
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(result) }],
+        structuredContent: result,
+      };
+    } catch (error) {
+      if (error instanceof OrderError) return toolError(error.message);
+      // Database errors can include customer contact information in SQL parameters.
+      console.error("Unexpected MCP order error:", errorMessage);
+      return toolError(errorMessage);
+    }
+  }
+
+  const orderReadAnnotations = {
+    readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+  };
+
+  server.registerTool(
+    "list_orders",
+    toolConfig("list_orders", "orders:read", {
+      title: "List customer orders",
+      description: "List the authenticated user's customer orders, newest first. Optionally filter by status. Pass nextCursor as cursor with the same filter to fetch the next page. Use get_order for customer contact, delivery details, and recipe batches.",
+      inputSchema: listOrdersToolSchema,
+      outputSchema: orderListOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    (input) => runOrderTool("orders:read", "Could not list orders.",
+      () => listOrders(db, userId, origin, input)),
+  );
+
+  server.registerTool(
+    "get_order",
+    toolConfig("get_order", "orders:read", {
+      title: "Get customer order",
+      description: "Get one of the authenticated user's customer orders by ID, including its status, recipe batches, packaging materials, notes, and customer details.",
+      inputSchema: getOrderToolSchema,
+      outputSchema: orderDetailsOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    ({ orderId }) => runOrderTool("orders:read", "Could not get the order.",
+      () => getOrder(db, userId, origin, orderId)),
+  );
+
+  server.registerTool(
+    "create_order",
+    toolConfig("create_order", "orders:write", {
+      title: "Create draft customer order",
+      description: "Save a draft customer order in Quick Pantry. Use search_recipes to resolve saved recipe IDs and supply batches (0.5 or a whole number from 1 to 10) for each. Enter the customer total in cents. Reuse the same requestId and inputs when retrying.",
+      inputSchema: createOrderToolSchema,
+      outputSchema: orderLinkOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ requestId, ...input }) => runOrderTool("orders:write", "Could not create the order.", async () => {
+      const { id } = await createOrder(db, userId, {
+        ...input,
+        status: "DRAFT",
+        deliveryAddress: input.fulfillmentMethod === "DELIVERY" ? input.deliveryAddress : null,
+      }, requestId.toLowerCase());
+      return orderLink(id, origin);
+    }),
+  );
+
+  server.registerTool(
+    "update_order_status",
+    toolConfig("update_order_status", "orders:write", {
+      title: "Update customer order status",
+      description: "Set the status of one of the authenticated user's saved customer orders. Confirm which order and status the user wants to set before calling. This updates the record in Quick Pantry.",
+      inputSchema: updateOrderStatusToolSchema,
+      outputSchema: orderStatusOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ orderId, status }) => runOrderTool("orders:write", "Could not update the order status.", async () => {
+      const saved = await updateOrderStatus(db, userId, { id: orderId, status });
+      return { ...orderLink(saved.id, origin), status: saved.status };
+    }),
+  );
+
   // MCP SDK v2's registration config does not retain OpenAI's root securitySchemes extension.
   server.server.setRequestHandler("tools/list", async () => ({ tools: advertisedTools }));
   return server;
@@ -466,7 +724,7 @@ export async function handleMcpRequest(
       createServer(db, auth.userId, origin, env.AI_RATE_LIMIT, {
         env,
         waitUntil: ctx.waitUntil.bind(ctx),
-      }, auth.scopes, { bucket: env.RECIPE_PHOTOS }),
+      }, auth, { bucket: env.RECIPE_PHOTOS }),
     {
       route: "/mcp",
       authContext: { props: { userId: auth.userId, scopes: auth.scopes } },

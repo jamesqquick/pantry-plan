@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { oauthAccessToken, oauthClient, oauthClientResource, oauthConnection, oauthConsent, oauthRefreshToken, verification, type Db } from "@/db";
 import type { Auth } from "./auth";
-import { CHATGPT_CLIENT_ID, getOAuthUrls, OAUTH_SCOPES } from "./oauth-config";
+import { CHATGPT_CLIENT_ID, getOAuthUrls } from "./oauth-config";
 
 export async function getOAuthGrantVersion(db: Db, userId: string) {
   await db.insert(oauthConnection).values({ userId, version: crypto.randomUUID() }).onConflictDoNothing();
@@ -52,7 +52,6 @@ export async function configureChatgptClient(db: Db, auth: Auth, headers: Header
     response_types: ["code" as const],
     require_pkce: true,
     skip_consent: false,
-    scope: OAUTH_SCOPES.join(" "),
     client_uri: origin,
     policy_uri: `${origin}/privacy`,
     tos_uri: `${origin}/terms`,
@@ -60,6 +59,10 @@ export async function configureChatgptClient(db: Db, auth: Auth, headers: Header
   const existing = await db.query.oauthClient.findFirst({ where: eq(oauthClient.clientId, CHATGPT_CLIENT_ID) });
   if (existing) {
     await auth.api.adminUpdateOAuthClient({ headers, body: { client_id: CHATGPT_CLIENT_ID, update: metadata } });
+    // Older Workers stored the scope list when saving this registration.
+    if (existing.scopes !== null) {
+      await db.update(oauthClient).set({ scopes: null }).where(eq(oauthClient.clientId, CHATGPT_CLIENT_ID));
+    }
     const linked = await db.query.oauthClientResource.findFirst({ where: and(
       eq(oauthClientResource.clientId, CHATGPT_CLIENT_ID), eq(oauthClientResource.resourceId, resource),
     ) });

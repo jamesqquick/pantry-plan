@@ -175,7 +175,6 @@ export default function OrderForm(props: OrderFormProps) {
       fulfillmentMethod: details.fulfillmentMethod,
       deliveryAddress:
         details.fulfillmentMethod === "DELIVERY" ? details.deliveryAddress : "",
-      status: details.status,
       items: validItems.map((i) => ({ recipeId: i.recipeId, batches: i.batches })),
       materials: materialValidation.data,
     };
@@ -185,6 +184,7 @@ export default function OrderForm(props: OrderFormProps) {
         const { error: err } = await actions.orders.update({
           id: props.orderId,
           ...payload,
+          ...(details.status !== props.initialStatus ? { status: details.status } : {}),
         });
         if (err) {
           const message = getSafeActionErrorMessage(err, SAVE_ERROR_FALLBACK);
@@ -195,7 +195,7 @@ export default function OrderForm(props: OrderFormProps) {
         }
         window.location.href = `/orders/${props.orderId}`;
       } else {
-        const { data, error: err } = await actions.orders.create(payload);
+        const { data, error: err } = await actions.orders.create({ ...payload, status: details.status });
         if (err) {
           const message = getSafeActionErrorMessage(err, SAVE_ERROR_FALLBACK);
           if (isBadRequestActionError(err)) setValidationError(message);

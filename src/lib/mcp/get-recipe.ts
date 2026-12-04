@@ -1,8 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { recipe, recipeIngredient, recipeInstruction, recipeTag, tag } from "@/db";
+import { ingredient, recipe, recipeIngredient, recipeInstruction, recipeTag, tag } from "@/db";
 import type { McpRecipeIngredient } from "@/features/mcp/mcp.schemas";
 import { ownerRecipeImageUrl } from "@/lib/recipes/recipe-photos";
+import { accessibleIngredient } from "@/lib/ingredients/catalog";
 import { RecipeNotFoundError } from "./recipe-errors";
 
 export type McpRecipe = {
@@ -49,6 +50,8 @@ export async function getMcpRecipe(
   const [ingredients, instructions, tags] = await Promise.all([
     db
       .select({
+        lineId: recipeIngredient.id,
+        ingredientId: ingredient.id,
         quantity: recipeIngredient.quantity,
         unit: recipeIngredient.unit,
         displayText: recipeIngredient.displayText,
@@ -56,6 +59,7 @@ export async function getMcpRecipe(
         sectionName: recipeIngredient.sectionName,
       })
       .from(recipeIngredient)
+      .leftJoin(ingredient, and(eq(ingredient.id, recipeIngredient.ingredientId), accessibleIngredient(userId)))
       .where(eq(recipeIngredient.recipeId, recipeId))
       .orderBy(asc(recipeIngredient.sortOrder)),
     db

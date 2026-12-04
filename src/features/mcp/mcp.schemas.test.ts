@@ -105,7 +105,8 @@ describe("MCP tool schemas", () => {
     }
   });
 
-  it("requires measurements in recipe output", () => {
+  it("requires line IDs, catalog link fields, and measurements in recipe output", () => {
+    const line = { lineId: "line-1", ingredientId: null, quantity: 1, unit: "TSP", displayText: "salt to taste" };
     const recipeOutput = {
       id: "recipe-1",
       title: "Legacy soup",
@@ -117,7 +118,7 @@ describe("MCP tool schemas", () => {
       totalTimeMinutes: null,
       notes: null,
       recipeUrl: "https://quickpantry.test/recipes/recipe-1",
-      ingredients: [{ quantity: 1, unit: "TSP", displayText: "salt to taste" }],
+      ingredients: [line],
       instructions: ["Season."],
       tags: [],
     };
@@ -132,11 +133,15 @@ describe("MCP tool schemas", () => {
     }).success).toBe(false);
     expect(recipeDetailsOutputSchema.safeParse({
       ...recipeOutput,
-      ingredients: [{ quantity: null, unit: null, displayText: "salt to taste" }],
+      ingredients: [{ ...line, quantity: null, unit: null }],
     }).success).toBe(false);
     expect(recipeDetailsOutputSchema.safeParse({
       ...recipeOutput,
-      ingredients: [{ displayText: "salt to taste" }],
+      ingredients: [{ ...line, quantity: undefined, unit: undefined }],
+    }).success).toBe(false);
+    expect(recipeDetailsOutputSchema.safeParse({
+      ...recipeOutput,
+      ingredients: [{ ...line, lineId: undefined, ingredientId: undefined }],
     }).success).toBe(false);
   });
 

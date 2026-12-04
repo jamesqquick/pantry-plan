@@ -71,11 +71,11 @@ export function throwNotFound(message = "Not found."): never {
  * Queue an AI Search re-index for recipes whose searchable content changed.
  * Await it after the write succeeds; it never throws.
  */
-export function queueSearchSync(
+export async function queueSearchSync(
   ctx: ActionAPIContext,
   db: Db,
   recipeIds: readonly string[],
 ): Promise<void> {
   const cf = ctx.locals.cfContext;
-  return queueRecipeIndexSync(db, env, cf?.waitUntil.bind(cf), recipeIds);
+  await queueRecipeIndexSync(db, env, cf?.waitUntil.bind(cf), recipeIds);
 }

@@ -1,8 +1,8 @@
-import { ActionError } from "astro:actions";
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { material, orderMaterial, type Db } from "@/db";
 import { chunkInValues } from "@/db/chunked-read";
 import { chunkRows } from "@/db/chunked-insert";
+import { OrderError } from "@/features/orders/orders.errors";
 import { materialUnitCost } from "./materials";
 import type { OrderMaterialInput } from "./materials.schemas";
 
@@ -15,7 +15,7 @@ export async function orderMaterialStatements(
       .where(and(eq(material.userId, userId), inArray(material.id, ids))));
   }
   if (catalog.length !== items.length) {
-    throw new ActionError({ code: "FORBIDDEN", message: "One or more materials not found or not yours." });
+    throw new OrderError("FORBIDDEN", "One or more materials not found or not yours.");
   }
   const byId = new Map(catalog.map((item) => [item.id, item]));
   const rows = items.map((item) => {

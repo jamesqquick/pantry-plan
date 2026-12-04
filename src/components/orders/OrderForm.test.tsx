@@ -630,6 +630,26 @@ describe("OrderForm", () => {
     await waitFor(() => expect(actions.orders.update).toHaveBeenCalledWith(expect.objectContaining({ totalCostCents: 0 })));
   });
 
+  it("only submits status when it was changed in the edit form", async () => {
+    vi.mocked(actions.orders.update).mockResolvedValue({
+      data: undefined,
+      error: { message: "Preview test stopped before navigation." },
+    } as never);
+    const user = userEvent.setup();
+    render(<OrderForm {...editProps} />);
+    const save = screen.getByRole("button", { name: "Save order" });
+
+    await user.click(save);
+    await waitFor(() => expect(actions.orders.update).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(actions.orders.update).mock.calls[0][0]).not.toHaveProperty("status");
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Order status" }), "READY");
+    await user.click(save);
+    await waitFor(() => expect(actions.orders.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "READY" }),
+    ));
+  });
+
   it("preserves a large saved total when editing without changing it", async () => {
     vi.mocked(actions.orders.update).mockResolvedValue({
       data: undefined,

@@ -99,10 +99,13 @@ export function createOAuthPlugins(baseURL: string, db: Db) {
           model: "oauthConsent",
           where: [{ field: "userId", value: payload.sub }, { field: "clientId", value: CHATGPT_CLIENT_ID }, { field: "referenceId", value: connection.version }],
         });
-        if (!grants.some((grant) => grant.resources?.includes(resource) && scopes.every((scope) => grant.scopes.includes(scope)))) {
+        const grant = grants.find((grant) =>
+          grant.resources?.includes(resource) && scopes.every((scope) => grant.scopes.includes(scope)),
+        );
+        if (!grant) {
           throw new APIError("UNAUTHORIZED", { message: "Quick Pantry connection has been revoked." });
         }
-        return { userId: payload.sub, scopes, clientId: CHATGPT_CLIENT_ID };
+        return { userId: payload.sub, scopes, grantedScopes: grant.scopes, clientId: CHATGPT_CLIENT_ID };
       }),
     },
   } satisfies BetterAuthPlugin;

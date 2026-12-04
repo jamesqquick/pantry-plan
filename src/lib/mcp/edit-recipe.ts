@@ -1,9 +1,17 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { recipe, recipeIngredient, recipeInstruction, recipeTag } from "@/db";
 import type { EditRecipeToolInput } from "@/features/mcp/mcp.schemas";
 import { chunkRows } from "@/db/chunked-insert";
 import { validateIngredientMeasurements } from "@/features/recipes/ingredient-measurements";
+import { validateIngredientReferences } from "@/lib/ingredients/catalog";
+import {
+  insertRecipeIngredientStatements,
+  RecipeIngredientLineError,
+  recipeIngredientSnapshot,
+  recipeIngredientSnapshotMatches,
+  resolveRecipeIngredientLines,
+} from "./recipe-ingredients";
 import { RecipeNotFoundError } from "./recipe-errors";
 import { mcpRecipeTagStatements } from "./recipe-tags";
 import { fetchRecipePhoto, putRecipePhoto, recipePhotoKey, recipePhotoUrl, removeRecipePhoto, type RecipePhotoStorage } from "@/lib/recipes/recipe-photos";
@@ -23,18 +31,25 @@ export async function editMcpRecipe(
     .limit(1);
   if (existingRows.length === 0) throw new RecipeNotFoundError();
 
-  const effectiveIngredients =
-    input.ingredients ??
-    (await db
-      .select({
-        quantity: recipeIngredient.quantity,
-        unit: recipeIngredient.unit,
-        displayText: recipeIngredient.displayText,
-      })
-      .from(recipeIngredient)
-      .where(eq(recipeIngredient.recipeId, input.recipeId))
-      .orderBy(recipeIngredient.sortOrder));
-  validateIngredientMeasurements(effectiveIngredients);
+  const existingIngredients = await db
+    .select({
+      id: recipeIngredient.id,
+      ingredientId: recipeIngredient.ingredientId,
+      sectionName: recipeIngredient.sectionName,
+      quantity: recipeIngredient.quantity,
+      unit: recipeIngredient.unit,
+      displayText: recipeIngredient.displayText,
+      snapshot: recipeIngredientSnapshot,
+    })
+    .from(recipeIngredient)
+    .where(eq(recipeIngredient.recipeId, input.recipeId))
+    .orderBy(recipeIngredient.sortOrder, recipeIngredient.id);
+  validateIngredientMeasurements(input.ingredients ?? existingIngredients);
+
+  const replacementIngredients = input.ingredients
+    ? resolveRecipeIngredientLines(input.ingredients, existingIngredients)
+    : undefined;
+  if (replacementIngredients) await validateIngredientReferences(db, userId, replacementIngredients);
 
   const photo = input.photoSourceUrl ? await fetchRecipePhoto(input.photoSourceUrl) : null;
   if (photo && !photoStorage) throw new RecipePhotoStorageUnavailableError();
@@ -74,7 +89,12 @@ export async function editMcpRecipe(
   const statements: unknown[] = [
     db
       .update(recipe)
-      .set(patch)
+      .set(replacementIngredients ? {
+        ...patch,
+        // A stale snapshot violates the title's NOT NULL constraint and rolls back the whole batch.
+        title: sql`case when ${recipeIngredientSnapshotMatches(input.recipeId, existingIngredients.map((line) => line.snapshot))}
+          then ${patch.title ?? recipe.title} else null end`,
+      } : patch)
       .where(and(eq(recipe.id, input.recipeId), eq(recipe.userId, userId))),
   ];
 
@@ -94,24 +114,12 @@ export async function editMcpRecipe(
     );
   }
 
-  if (input.ingredients !== undefined) {
+  if (replacementIngredients) {
     statements.push(
       db
         .delete(recipeIngredient)
         .where(eq(recipeIngredient.recipeId, input.recipeId)),
-      ...chunkRows(
-        input.ingredients.map((item, sortOrder) => ({
-          recipeId: input.recipeId,
-          ingredientId: null,
-          quantity: item.quantity,
-          unit: item.unit,
-          displayText: item.displayText.trim(),
-          rawText: item.rawText ?? null,
-          sectionName: item.sectionName ?? null,
-          sortOrder,
-        })),
-        9,
-      ).map((chunk) => db.insert(recipeIngredient).values(chunk)),
+      ...insertRecipeIngredientStatements(db, input.recipeId, replacementIngredients),
     );
   }
 
@@ -132,10 +140,19 @@ export async function editMcpRecipe(
         await removeRecipePhoto(photoStorage.bucket, recipePhotoKey(input.recipeId));
       }
     }
+    if (replacementIngredients && isStaleIngredientSnapshot(error)) {
+      throw new RecipeIngredientLineError("The recipe's ingredients changed during this edit. Call get_recipe and try again.");
+    }
     throw error;
   }
   if (patch.imageStorageKey === null && previous.imageStorageKey && photoStorage) {
     await removeRecipePhoto(photoStorage.bucket, previous.imageStorageKey);
   }
   return { recipeId: input.recipeId };
+}
+
+function isStaleIngredientSnapshot(error: unknown): boolean {
+  return error instanceof Error && (
+    error.message.includes("NOT NULL constraint failed: Recipe.title") || isStaleIngredientSnapshot(error.cause)
+  );
 }
