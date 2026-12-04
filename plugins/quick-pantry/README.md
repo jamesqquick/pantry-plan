@@ -52,12 +52,13 @@ does not validate the complete OpenAI package.
 | `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe`, `create_ingredient`, `edit_ingredient`, `delete_ingredient` |
 | `meal-plans:write` | `create_weekly_meal_plan` |
 | `orders:read` | `list_orders`, `get_order`, `list_materials`, `get_material` |
-| `orders:write` | `create_order`, `update_order_status`, `create_material`, `edit_material` |
+| `orders:write` | `create_order`, `edit_order`, `delete_order`, `update_order_status`, `create_material`, `edit_material` |
 | `offline_access` | Allows refresh tokens for the user's OAuth grant. |
 
 Existing order grants also apply to the materials catalog. Clients with
 `orders:read` can read catalog data; clients with `orders:write` can create
-and edit materials.
+and edit materials. Existing `orders:write` grants also allow editing and
+deleting saved orders.
 
 Search is limited to the connected account's recipes. Natural-language semantic
 search depends on the account's feature availability; title matching is the
@@ -72,9 +73,10 @@ an empty array clears them, and omitting the field leaves them unchanged.
 Recipe reads and edit results include the saved tag names.
 
 Order summaries omit customer contact and delivery details. The detail tool
-returns those fields when saved. Order creation saves a draft; status updates
-change the saved record. The plugin cannot delete orders or recipes, manage
-grocery lists, or make purchases.
+returns those fields when saved. Order creation saves a draft. The plugin can
+edit saved orders and permanently delete a specific order after confirmation.
+Use a status update to cancel an order and keep it on record. The plugin cannot
+delete recipes, manage grocery lists, or make purchases.
 
 ## Hosted OAuth setup
 

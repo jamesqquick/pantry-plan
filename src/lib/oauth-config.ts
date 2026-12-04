@@ -7,7 +7,7 @@ export const OAUTH_SCOPE_LABELS: Record<string, string> = {
   "recipes:write": "Create, edit, and import recipes; create, edit, and delete custom ingredients in your account.",
   "meal-plans:write": "Replace or clear a full week of planned meals using your saved recipes.",
   "orders:read": "Read your materials catalog and customer orders, including contact and delivery details.",
-  "orders:write": "Create draft customer orders, update order status, and create or edit catalog materials.",
+  "orders:write": "Create, edit, and delete customer orders, update order status, and create or edit catalog materials.",
   offline_access: "Stay connected using refresh tokens without signing in for each request.",
 };
 

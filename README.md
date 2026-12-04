@@ -156,6 +156,11 @@ reconnect to grant the order permissions.
   returns the order ID and link. Generate a UUID for `requestId` and reuse it
   with the same inputs if the request needs to be retried.
 - `update_order_status` sets the status of a saved order by ID.
+- `edit_order` updates only the fields you supply. Pass `null` to clear optional
+  text, dates or times. Supplied recipe or material lists replace those lists.
+- `delete_order` permanently removes a saved order and its lines. Confirm
+  the specific order before deleting. Use `update_order_status` to cancel an order
+  and keep it in your account.
 - `list_materials` optionally filters your packaging and supplies by name. Use
   a result's `id` as `materialId` in `create_order`. `get_material` returns one
   catalog entry and its price per usage unit.

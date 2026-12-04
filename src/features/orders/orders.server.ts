@@ -5,12 +5,15 @@ import { chunkInValues } from "@/db/chunked-read";
 import { chunkRows } from "@/db/chunked-insert";
 import { orderMaterialStatements } from "@/features/materials/order-materials.server";
 import { OrderError } from "./orders.errors";
-import type { OrderCreateInput, OrderItemInput, OrderStatusUpdateInput } from "./orders.schemas";
+import type { OrderCreateInput, OrderItemInput, OrderStatusUpdateInput, OrderUpdateInput } from "./orders.schemas";
 
-export async function ensureAllRecipesOwned(
+async function ensureAllRecipesOwned(
   db: Db, userId: string, recipeIds: readonly string[],
 ) {
-  for (const ids of chunkInValues([...new Set(recipeIds)], 1)) {
+  if (new Set(recipeIds).size !== recipeIds.length) {
+    throw new OrderError("BAD_REQUEST", "Add each recipe only once and set its batch count.");
+  }
+  for (const ids of chunkInValues(recipeIds, 1)) {
     const rows = await db.select({ id: recipe.id }).from(recipe)
       .where(and(eq(recipe.userId, userId), inArray(recipe.id, ids)));
     if (rows.length !== ids.length) {
@@ -19,7 +22,7 @@ export async function ensureAllRecipesOwned(
   }
 }
 
-export function orderItemInserts(db: Db, orderId: string, items: readonly OrderItemInput[]) {
+function orderItemInserts(db: Db, orderId: string, items: readonly OrderItemInput[]) {
   return chunkRows(items.map(({ recipeId, batches }) => ({ orderId, recipeId, batches })), 6)
     .map((rows) => db.insert(orderItem).values(rows));
 }
@@ -48,11 +51,7 @@ export async function createOrder(db: Db, userId: string, input: OrderCreateInpu
     if (saved) return saved;
   }
 
-  const recipeIds = input.items.map(({ recipeId }) => recipeId);
-  if (new Set(recipeIds).size !== recipeIds.length) {
-    throw new OrderError("BAD_REQUEST", "Add each recipe only once and set its batch count.");
-  }
-  await ensureAllRecipesOwned(db, userId, recipeIds);
+  await ensureAllRecipesOwned(db, userId, input.items.map(({ recipeId }) => recipeId));
 
   const id = createId();
   const requestWrites = retry ? [db.insert(mcpOrderRequest).values({
@@ -104,4 +103,48 @@ export async function updateOrderStatus(db: Db, userId: string, { id, status }: 
     .returning({ id: order.id, status: order.status });
   if (!saved) throw new OrderError("NOT_FOUND", "Order not found.");
   return saved;
+}
+
+type OrderPatch = Omit<Partial<OrderUpdateInput>, "id" | "notes"> & {
+  id: string;
+  notes?: string | null;
+};
+
+export async function updateOrder(db: Db, userId: string, input: OrderPatch) {
+  const { id, items, materials, notes, deliveryAddress, ...fields } = input;
+  const ownedOrder = and(eq(order.id, id), eq(order.userId, userId));
+  const findOwnedOrder = () => db.select({ id: order.id }).from(order).where(ownedOrder).get();
+  const itemWrites = items === undefined ? [] : [
+    db.delete(orderItem).where(eq(orderItem.orderId, id)),
+    ...orderItemInserts(db, id, items),
+  ];
+  const replacingLines = items !== undefined || materials !== undefined;
+  if (replacingLines && !await findOwnedOrder()) throw new OrderError("NOT_FOUND", "Order not found.");
+  if (items !== undefined) {
+    await ensureAllRecipesOwned(db, userId, items.map(({ recipeId }) => recipeId));
+  }
+  const materialWrites = materials === undefined ? [] : await orderMaterialStatements(db, userId, id, materials);
+  const update = db.update(order).set({
+    ...fields,
+    notes: notes === undefined ? undefined : notes?.trim() || null,
+    // Read the current method in the write itself so an address edit cannot race a switch to pickup.
+    deliveryAddress: fields.fulfillmentMethod === "PICKUP" ? null : deliveryAddress === undefined ? undefined
+      : sql`case when ${fields.fulfillmentMethod ?? order.fulfillmentMethod} = 'DELIVERY' then ${deliveryAddress} else null end`,
+    updatedAt: new Date(),
+  }).where(ownedOrder).returning({ id: order.id });
+  const [updated] = await db.batch([update, ...itemWrites, ...materialWrites]).catch(async (error) => {
+    // If a delete won after validation, foreign keys roll back the child inserts.
+    if (replacingLines && !await findOwnedOrder()) throw new OrderError("NOT_FOUND", "Order not found.");
+    throw error;
+  });
+  if (!updated[0]) throw new OrderError("NOT_FOUND", "Order not found.");
+  return updated[0];
+}
+
+export async function deleteOrder(db: Db, userId: string, id: string) {
+  const [deleted] = await db.delete(order)
+    .where(and(eq(order.id, id), eq(order.userId, userId)))
+    .returning({ id: order.id });
+  if (!deleted) throw new OrderError("NOT_FOUND", "Order not found.");
+  return deleted;
 }
