@@ -1,0 +1,79 @@
+<bakery-batch-demo>
+  <div class="recipe-topline"><span class="recipe-tag">Cupcakes</span></div>
+  <div class="recipe-heading">
+    <img src="/homepage/lemon-cupcake.jpg" width="1100" height="1100" alt="" loading="lazy">
+    <div><h3>Lemon cupcakes</h3><p>12 cupcakes per batch</p></div>
+  </div>
+  <div class="batch-picker">
+    <strong>How many batches?</strong>
+    <div class="batch-options" hidden>
+      <p class="try-note" aria-hidden="true">Try the batch sizes <span>↓</span></p>
+      <div class="batch-buttons" role="group" aria-label="Example batch size">
+        {[0.5, 1, 2].map(n => {
+          const label = n === 0.5 ? "½×" : `${n}×`;
+          return <button type="button" data-batches={n} aria-pressed={n === 2} aria-label={`${label} batch size`}>{label}</button>;
+        })}
+      </div>
+    </div>
+    <span class="batch-fallback">2 batches</span>
+  </div>
+  <dl class="ingredient-quantities">
+    <div><dt>All-purpose flour</dt><dd><span data-amount="200">400</span> g</dd></div>
+    <div><dt>Eggs</dt><dd><span data-amount="2">4</span></dd></div>
+    <div><dt>Unsalted butter</dt><dd><span data-amount="100">200</span> g</dd></div>
+  </dl>
+  <div class="batch-yield"><span>You’re baking</span><strong><span data-yield>24</span> <span>cupcakes</span></strong></div>
+  <span class="sr-only" role="status" data-announcement></span>
+</bakery-batch-demo>
+
+<script>
+  class BakeryBatchDemo extends HTMLElement {
+    private abort?: AbortController;
+
+    connectedCallback() {
+      this.abort = new AbortController();
+      this.querySelector<HTMLElement>(".batch-options")!.hidden = false;
+      this.querySelector<HTMLElement>(".batch-fallback")!.hidden = true;
+      this.querySelectorAll<HTMLButtonElement>("[data-batches]").forEach(button => {
+        button.addEventListener("click", () => {
+          const batches = Number(button.dataset.batches);
+          this.querySelectorAll<HTMLButtonElement>("[data-batches]").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
+          this.querySelectorAll<HTMLElement>("[data-amount]").forEach(el => el.textContent = String(Number(el.dataset.amount) * batches));
+          this.querySelector("[data-yield]")!.textContent = String(12 * batches);
+          const batchLabel = batches === 0.5 ? "Half a batch" : `${batches} ${batches === 1 ? "batch" : "batches"}`;
+          this.querySelector("[data-announcement]")!.textContent = `${batchLabel}, ${12 * batches} cupcakes. Ingredient quantities updated.`;
+        }, { signal: this.abort!.signal });
+      });
+    }
+
+    disconnectedCallback() { this.abort?.abort(); }
+  }
+  if (!customElements.get("bakery-batch-demo")) customElements.define("bakery-batch-demo", BakeryBatchDemo);
+</script>
+
+<style>
+  bakery-batch-demo { display: block; background: var(--paper); border: 1px solid var(--landing-line); border-radius: 1rem; padding: clamp(1.25rem, 3vw, 2rem); box-shadow: .6rem .6rem 0 oklch(89% .07 85); }
+  [hidden] { display: none !important; }
+  .recipe-topline { display: flex; justify-content: flex-end; color: var(--landing-muted); font-size: .72rem; }
+  .recipe-tag { background: oklch(94% .06 88); border-radius: 999px; padding: .2rem .6rem; }
+  .recipe-heading { display: flex; align-items: center; gap: 1rem; margin-block: 1.5rem; }
+  .recipe-heading img { width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: .7rem; }
+  .recipe-heading h3 { font: 1.5rem/1.15 var(--font-display), Georgia, serif; letter-spacing: -.04em; }
+  .recipe-heading p { margin-top: .35rem; color: var(--landing-muted); font-size: .85rem; }
+  .batch-picker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; border-block: 1px solid var(--landing-line); padding-block: 1rem; }
+  .batch-picker strong { font-size: .9rem; }
+  .try-note { display: flex; align-items: center; justify-content: center; gap: .4rem; margin-bottom: .3rem; color: var(--landing-accent); font-size: .75rem; }
+  .try-note span { font-size: 1.15rem; line-height: 1; }
+  .batch-buttons { display: flex; padding: .2rem; border: 1px solid var(--landing-line); border-radius: 999px; }
+  .batch-buttons button { width: 2.75rem; height: 2.75rem; font-size: .85rem; border-radius: 50%; cursor: pointer; transition: background-color 180ms ease-out, color 180ms ease-out; }
+  .batch-buttons button[aria-pressed="true"] { background: var(--landing-accent); color: var(--paper); }
+  .batch-buttons button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .ingredient-quantities { padding-block: .5rem; }
+  .ingredient-quantities > div { display: flex; justify-content: space-between; gap: 1rem; padding-block: .55rem; font-size: .85rem; }
+  .ingredient-quantities dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .batch-yield { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--landing-line); padding-top: .8rem; }
+  .batch-yield > span { color: var(--landing-muted); font-size: .8rem; }
+  .batch-yield strong { color: var(--landing-accent); font: 2.3rem var(--font-display), Georgia, serif; font-variant-numeric: tabular-nums; }
+  .batch-yield strong > :last-child { font: .85rem var(--font-body), sans-serif; }
+  @media (prefers-reduced-motion: reduce) { button { transition: none !important; } }
+</style>
