@@ -1,5 +1,8 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FormSelect } from "@/components/ui/FormSelect";
 import { createTestDb } from "@/test/d1";
 import ExpensesPage from "@/pages/expenses/index.astro";
 import ExpenseDetailPage from "@/pages/expenses/[id]/index.astro";
@@ -32,7 +35,14 @@ beforeEach(async () => {
   astro = await AstroContainer.create();
   astro.addServerRenderer({
     name: "@astrojs/react",
-    renderer: { check: async () => true, renderToStaticMarkup: async () => ({ html: "" }) },
+    renderer: {
+      check: async () => true,
+      renderToStaticMarkup: async (component, props) => ({
+        html: component === FormSelect
+          ? renderToString(createElement(FormSelect, props as Parameters<typeof FormSelect>[0]))
+          : "",
+      }),
+    },
   });
   astro.addClientRenderer({ name: "@astrojs/react", entrypoint: "@astrojs/react/client.js" });
 });
@@ -129,7 +139,7 @@ it("preserves filters and sorting across pages and handles an empty page", async
   expect(html).toMatch(/Shop 01[\s\S]*Shop 25/);
   expect(html).toMatch(/name="search"[^>]*value="Shop"/);
   expect(html).not.toMatch(/name="(?:merchant|source)"/);
-  expect(html).toMatch(/<a href="\/expenses" class="[^"]*border-outline-strong[^"]*">Clear filters<\/a>/);
+  expect(html).toMatch(/<a href="\/expenses" class="[^"]*border-outline-strong[^"]*">Clear<\/a>/);
   expect(html).toMatch(/value="oldest" selected/);
   expect(html).toMatch(/href="\/expenses\?search=Shop(?:&amp;|&)sort=oldest(?:&amp;|&)page=2" rel="next"/);
 

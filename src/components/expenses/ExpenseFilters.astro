@@ -1,6 +1,8 @@
 ---
+import { Search } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button-styles";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
+import { FormSelect } from "@/components/ui/FormSelect";
 import { expenseSortLabels, type ExpenseListFilters } from "@/features/expenses/expense-filters";
 
 interface Props {
@@ -10,38 +12,32 @@ interface Props {
 }
 
 const { filters, categories, showReset } = Astro.props;
-const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg-card px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const categoryOptions = [{ value: "", label: "All categories" }];
+if (filters.categoryId && !categories.some(({ id }) => id === filters.categoryId)) {
+  categoryOptions.push({ value: filters.categoryId, label: "Unavailable category" });
+}
+categoryOptions.push(...categories.map(({ id, name, archivedAt }) => ({
+  value: id, label: archivedAt ? `${name} (archived)` : name,
+})));
+const sortOptions = Object.entries(expenseSortLabels).map(([value, label]) => ({ value, label }));
 ---
 <form method="get" action="/expenses" role="search" aria-label="Filter expenses"
   class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_minmax(0,14rem)_minmax(0,9rem)_auto]">
   <label class="min-w-0 space-y-1 text-sm font-medium sm:col-span-2 lg:col-span-1">
     <span class="block">Search expenses</span>
-    <input type="search" name="search" maxlength="200" value={filters.search}
-      placeholder="Item name or merchant" class={fieldClass} />
+    <span data-slot="input-group" class="flex min-h-11 items-center gap-2 rounded-input border border-input bg-card px-3 focus-within:ring-2 focus-within:ring-ring">
+      <input data-slot="input-group-control" type="search" name="search" maxlength="200" value={filters.search}
+        placeholder="Item name or merchant" class="min-w-0 flex-1 bg-transparent text-body outline-none" />
+      <span data-slot="input-group-addon" data-align="inline-start" class="order-first shrink-0 text-muted-foreground">
+        <Search aria-hidden="true" className="size-4" />
+      </span>
+    </span>
   </label>
-  <label class="min-w-0 space-y-1 text-sm font-medium">
-    <span class="block">Category</span>
-    <select name="categoryId" class={fieldClass}>
-      <option value="">All categories</option>
-      {filters.categoryId && !categories.some(({ id }) => id === filters.categoryId) && (
-        <option value={filters.categoryId} selected>Unavailable category</option>
-      )}
-      {categories.map(({ id, name, archivedAt }) => (
-        <option value={id} selected={id === filters.categoryId}>{name}{archivedAt && " (archived)"}</option>
-      ))}
-    </select>
-  </label>
+  <FormSelect client:load label="Category" name="categoryId" defaultValue={filters.categoryId ?? ""} options={categoryOptions} />
   <DateRangePicker client:load startDate={filters.startDate} endDate={filters.endDate} />
-  <label class="min-w-0 space-y-1 text-sm font-medium">
-    <span class="block">Sort by</span>
-    <select name="sort" class={fieldClass}>
-      {Object.entries(expenseSortLabels).map(([value, label]) => (
-        <option value={value} selected={value === filters.sort}>{label}</option>
-      ))}
-    </select>
-  </label>
+  <FormSelect client:load label="Sort by" name="sort" defaultValue={filters.sort} options={sortOptions} />
   <div class="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1 lg:flex-nowrap">
-    <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Apply filters</button>
-    {showReset && <a href="/expenses" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Clear filters</a>}
+    <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Apply</button>
+    {showReset && <a href="/expenses" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Clear</a>}
   </div>
 </form>
