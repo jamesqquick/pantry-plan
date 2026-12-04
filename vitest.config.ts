@@ -16,6 +16,7 @@ export default defineConfig({
           internalURL: "astro/compiler-runtime",
           inlineComponentAssets: true,
           resultScopedSlot: true,
+          transitionsAnimationURL: "astro/components/viewtransitions.css",
           resolvePath: (specifier: string) => specifier,
         }).code;
       },

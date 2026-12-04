@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppHeader } from "./AppHeader";
 
@@ -50,23 +50,4 @@ it("marks Expenses active in desktop and mobile navigation on nested expense pag
   await user.click(screen.getByRole("button", { name: "Open menu" }));
   const mobile = screen.getByRole("dialog", { name: "Main menu" });
   expect(within(mobile).getByRole("link", { name: "Expenses" }).getAttribute("aria-current")).toBe("page");
-});
-
-it("announces when the expense list is loading", async () => {
-  render(<AppHeader userEmail="cook@example.test" pathname="/orders" />);
-  let finish!: () => void;
-  const result = new Promise<void>((resolve) => { finish = resolve; });
-  const transition = Object.assign(new Event("astro:before-preparation"), {
-    to: new URL("/expenses", window.location.href),
-    loader: () => result,
-  });
-  document.dispatchEvent(transition);
-  let load!: Promise<void>;
-  act(() => { load = transition.loader(); });
-  expect(screen.getByRole("status").textContent).toBe("Loading expenses…");
-  await act(async () => {
-    finish();
-    await load;
-  });
-  expect(screen.getByRole("status").textContent).toBe("");
 });

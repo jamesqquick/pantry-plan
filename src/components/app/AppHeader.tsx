@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { TransitionBeforePreparationEvent } from "astro:transitions/client";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppNav } from "./AppNav";
@@ -21,39 +20,12 @@ type PanelPhase =
 
 export function AppHeader({ userEmail, pathname }: AppHeaderProps) {
   const [phase, setPhase] = useState<PanelPhase>("hidden");
-  const [loadingExpenses, setLoadingExpenses] = useState(false);
   const hamburgerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const wasMounted = useRef(false);
 
   const mounted = phase !== "hidden";
   const open = phase === "open";
-
-  useEffect(() => {
-    let pending: TransitionBeforePreparationEvent | undefined;
-    function prepare(event: Event) {
-      const transition = event as TransitionBeforePreparationEvent;
-      if (transition.to.pathname.replace(/\/$/, "") !== "/expenses") return;
-      const load = transition.loader;
-      transition.loader = async () => {
-        pending = transition;
-        setLoadingExpenses(true);
-        try {
-          await load();
-        } finally {
-          if (pending === transition) {
-            pending = undefined;
-            setLoadingExpenses(false);
-          }
-        }
-      };
-    }
-    document.addEventListener("astro:before-preparation", prepare);
-    return () => {
-      pending = undefined;
-      document.removeEventListener("astro:before-preparation", prepare);
-    };
-  }, []);
 
   function openMenu() {
     setPhase("entering");
@@ -98,11 +70,6 @@ export function AppHeader({ userEmail, pathname }: AppHeaderProps) {
 
   return (
     <header className="bg-header">
-      <p role="status" className={cn(loadingExpenses
-        ? "fixed inset-x-0 top-0 z-[60] bg-header px-4 py-2 text-center text-sm text-foreground"
-        : "sr-only")}>
-        {loadingExpenses && "Loading expenses…"}
-      </p>
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
       <div className="flex min-h-16 items-center justify-between gap-4 border-b border-header-border sm:min-h-20">
         <a

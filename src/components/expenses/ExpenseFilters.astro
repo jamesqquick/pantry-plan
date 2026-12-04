@@ -15,7 +15,7 @@ const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
     <label class="min-w-0 space-y-1 text-sm font-medium sm:col-span-2">
       <span class="block">Search expenses</span>
-      <input type="search" name="search" maxlength="200" value={filters.search}
+      <input type="search" name="search" maxlength="200" value={filters.search} transition:persist="expense-search"
         placeholder="Item name or merchant" class={fieldClass} />
     </label>
     <label class="min-w-0 space-y-1 text-sm font-medium">
@@ -54,15 +54,101 @@ const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg
 </form>
 
 <script>
+  import { navigate, type TransitionBeforeSwapEvent } from "astro:transitions/client";
+
+  const formSelector = "[data-expense-filters]";
+  const searchSelector = `${formSelector} input[name="search"]`;
+  let searchTimer: number | undefined;
+  let pending: { href: string } | undefined;
+
+  function isFilterForm(form: unknown): form is HTMLFormElement {
+    return form instanceof HTMLFormElement && form.matches(formSelector);
+  }
+
+  function queueSearch(input: HTMLInputElement) {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => input.form?.requestSubmit(), 300);
+  }
+
   document.addEventListener("input", (event) => {
-    const from = event.target;
-    if (!(from instanceof HTMLInputElement) || from.name !== "startDate") return;
-    const to = from.form?.matches("[data-expense-filters]")
-      ? from.form.querySelector<HTMLInputElement>('input[name="endDate"]')
-      : null;
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !isFilterForm(input.form)) return;
+    if (input.name === "search") {
+      if (!(event instanceof InputEvent && event.isComposing)) queueSearch(input);
+      return;
+    }
+    if (input.name !== "startDate") return;
+    const to = input.form.querySelector<HTMLInputElement>('input[name="endDate"]');
     if (!to) return;
 
-    to.min = from.value;
+    to.min = input.value;
     if (to.validity.rangeUnderflow) to.value = "";
+  });
+
+  document.addEventListener("compositionstart", (event) => {
+    if (event.target instanceof HTMLInputElement && event.target.matches(searchSelector)) {
+      window.clearTimeout(searchTimer);
+    }
+  });
+
+  document.addEventListener("compositionend", (event) => {
+    if (event.target instanceof HTMLInputElement && event.target.matches(searchSelector)) queueSearch(event.target);
+  });
+
+  document.addEventListener("change", (event) => {
+    const field = event.target;
+    if ((field instanceof HTMLSelectElement || (field instanceof HTMLInputElement && field.type === "date"))
+      && isFilterForm(field.form) && field.form.checkValidity()) {
+      field.form.requestSubmit();
+    }
+  });
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!isFilterForm(form)) return;
+    event.preventDefault();
+    window.clearTimeout(searchTimer);
+
+    const url = new URL(form.action);
+    for (const [key, value] of new FormData(form)) {
+      if (typeof value === "string" && value.trim() && !(key === "sort" && value === "newest")) {
+        url.searchParams.set(key, value.trim());
+      }
+    }
+    if (url.href === (pending?.href ?? location.href)) return;
+    const submission = { href: url.href };
+    pending = submission;
+    void navigate(url.href, { sourceElement: form }).finally(() => {
+      if (pending === submission) pending = undefined;
+    });
+  }, { capture: true });
+
+  document.addEventListener("astro:before-preparation", () => window.clearTimeout(searchTimer));
+
+  document.addEventListener("astro:before-swap", (event) => {
+    const transition = event as TransitionBeforeSwapEvent;
+    const { sourceElement, newDocument } = transition;
+    const current = document.querySelector<HTMLInputElement>(searchSelector);
+    const next = newDocument.querySelector<HTMLInputElement>(searchSelector);
+    if (!current || !next) return;
+
+    // Keep the draft and caret through filter submissions, but restore the URL's value on back or reset.
+    if (!isFilterForm(sourceElement)) {
+      window.clearTimeout(searchTimer);
+      current.value = next.value;
+    }
+    current.defaultValue = next.value;
+
+    const field = document.activeElement;
+    if (!isFilterForm(sourceElement) || !sourceElement.contains(field) || field === current) return;
+    const name = field?.getAttribute("name");
+    const replacement = name && next.form?.elements.namedItem(name);
+    if (!(replacement instanceof HTMLElement)) return;
+
+    const swap = transition.swap;
+    transition.swap = () => {
+      swap();
+      replacement.focus({ preventScroll: true });
+    };
   });
 </script>
