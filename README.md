@@ -121,6 +121,13 @@ These recipe and meal-planning tools accept OAuth or MCP keys:
   instructions, and notes is rolling out gradually; otherwise it matches titles.
 - `search_ingredients` searches your custom ingredients and the shared catalog
   by name. Use a result's `id` as `ingredientId` on a recipe line.
+- `get_ingredient` returns purchase and conversion details by catalog ID.
+- `create_ingredient` creates a custom catalog entry and returns its ID.
+  `edit_ingredient` updates a custom entry by ID. Supply only the fields you
+  want to change. Purchase prices on writes are in dollars;
+  `get_ingredient` returns `purchasePriceCents`.
+- `delete_ingredient` deletes a custom entry after confirmation. Shared
+  ingredients are read-only, and entries still linked to recipes cannot be deleted.
 - `get_recipe` returns the complete recipe for a recipe ID, including ordered
   instructions, structured ingredients, and tag names. Each ingredient has a
   `lineId` and an `ingredientId`, which is `null` when unmapped.
