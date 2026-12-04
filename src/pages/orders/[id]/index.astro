@@ -9,20 +9,17 @@ import { GroceryListDisplay } from "@/components/orders/GroceryListDisplay";
 import OrderMaterialsList from "@/components/orders/OrderMaterialsList.astro";
 import OrderListSection from "@/components/orders/OrderListSection.astro";
 import { OrderCostSummary } from "@/components/orders/OrderCostSummary";
-import { materialLineCost } from "@/features/materials/materials";
 import { DeleteOrderButton } from "@/components/orders/DeleteOrderButton";
 import { OrderStatusSelect } from "@/components/orders/OrderStatusSelect";
 import { formatDueDate, formatDueTime } from "@/components/orders/formatDue";
 import { formatDollars } from "@/lib/money";
 import { renderMarkdownToHtml } from "@/features/markdown/render-markdown";
-import { buildGroceryList } from "@/lib/grocery/aggregate";
-import { loadOwnedOrderRecipeData } from "@/lib/grocery/recipes";
+import { sumOrderMaterialCosts } from "@/features/orders/order-cost-summary";
+import { loadOrderGrocery, orderGroceryItems } from "@/features/orders/order-grocery.server";
 import {
   createDb,
   order,
-  orderItem,
   orderMaterial,
-  recipe,
 } from "@/db";
 
 export const prerender = false;
@@ -45,27 +42,14 @@ if (orderRows.length === 0) {
 }
 const o = orderRows[0]!;
 
-// Load order items with recipe titles.
-const items = await db
-  .select({
-    id: orderItem.id,
-    recipeId: orderItem.recipeId,
-    batches: orderItem.batches,
-    recipeTitle: recipe.title,
-  })
-  .from(orderItem)
-  .innerJoin(recipe, eq(orderItem.recipeId, recipe.id))
-  .where(eq(orderItem.orderId, id))
-  .orderBy(asc(recipe.title));
+const orderItems = await orderGroceryItems(db, user.id, id);
+const items = orderItems.filter((item) => item.recipeTitle !== null);
 
-const recipeIds = [...new Set(items.map((i) => i.recipeId))];
-const [recipeData, savedMaterials] = await Promise.all([
-  loadOwnedOrderRecipeData(db, user.id, recipeIds),
+const [{ grocery: groceryResult, unavailableRecipeCount }, savedMaterials] = await Promise.all([
+  loadOrderGrocery(db, user.id, orderItems),
   db.select().from(orderMaterial).where(eq(orderMaterial.orderId, id)).orderBy(asc(orderMaterial.createdAt), asc(orderMaterial.name)),
 ]);
-const groceryResult = buildGroceryList({ orderItems: items, recipes: recipeData.recipes });
-const hasUnavailableRecipes = recipeIds.some((id) => recipeData.availability[id]?.status !== "checked");
-const materialsCostCents = savedMaterials.reduce((total, item) => total + materialLineCost(item.unitCostCents, item.quantity), 0);
+const materialsCostCents = sumOrderMaterialCosts(savedMaterials);
 
 // Render markdown notes.
 const notesHtml = o.notes?.trim()
@@ -211,7 +195,7 @@ const dueTimeLabel = formatDueTime(o.dueTime);
     </OrderListSection>
 
     <OrderMaterialsList items={savedMaterials} />
-    <OrderCostSummary grocery={groceryResult} materialsCostCents={materialsCostCents} hasUnavailableRecipes={hasUnavailableRecipes} />
+    <OrderCostSummary grocery={groceryResult} materialsCostCents={materialsCostCents} hasMaterialLines={savedMaterials.length > 0} hasUnavailableRecipes={unavailableRecipeCount > 0} />
 
     {/* Delete */}
     <section class="pt-4 border-t border-border">

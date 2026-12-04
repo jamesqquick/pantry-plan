@@ -65,6 +65,7 @@ import {
   getOrderToolSchema,
   listOrdersToolSchema,
   orderDetailsOutputSchema,
+  orderGroceryOutputSchema,
   orderLinkOutputSchema,
   orderListOutputSchema,
   orderStatusOutputSchema,
@@ -72,7 +73,7 @@ import {
 } from "@/features/mcp/order-tools.schemas";
 import { OrderError } from "@/features/orders/orders.errors";
 import { createOrder, deleteOrder, updateOrder, updateOrderStatus } from "@/features/orders/orders.server";
-import { getOrder, listOrders, orderLink } from "./read-orders";
+import { getOrder, getOrderGroceryList, listOrders, orderLink } from "./read-orders";
 import {
   createMaterialToolSchema,
   editMaterialToolSchema,
@@ -674,6 +675,19 @@ export function createServer(
     }),
     ({ orderId }) => runOrderTool("orders:read", "Could not get the order.",
       () => getOrder(db, userId, origin, orderId)),
+  );
+
+  server.registerTool(
+    "get_order_grocery_list",
+    toolConfig("get_order_grocery_list", "orders:read", {
+      title: "Get order grocery list and costs",
+      description: "Get consolidated ingredient quantities, conversion warnings, and estimated ingredient and packaging costs for one saved order. Customer charges are separate. Report partial subtotals and explain missing data or estimates outside the supported range.",
+      inputSchema: getOrderToolSchema,
+      outputSchema: orderGroceryOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    ({ orderId }) => runOrderTool("orders:read", "Could not get the order grocery list.",
+      () => getOrderGroceryList(db, userId, origin, orderId)),
   );
 
   server.registerTool(

@@ -152,6 +152,9 @@ reconnect to grant the order permissions.
   `nextCursor` as `cursor` with the same filter to fetch the next page.
 - `get_order` reads a saved order, including customer and delivery details,
   recipe batches, and packaging materials.
+- `get_order_grocery_list` returns consolidated ingredients and any unresolved
+  lines or conversion warnings. Ingredient and packaging estimates are separate
+  from the customer total. An incomplete estimate reports only known costs.
 - `create_order` saves a draft using saved recipe IDs and batch counts. It
   returns the order ID and link. Generate a UUID for `requestId` and reuse it
   with the same inputs if the request needs to be retried.

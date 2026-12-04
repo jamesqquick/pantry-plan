@@ -252,7 +252,7 @@ export default function OrderForm(props: OrderFormProps) {
           setValidationError(null);
         }} onCreate={setCreatingMaterial} />
       </div>
-      <OrderCostSummary grocery={grocery} materialsCostCents={materialsCostCents} hasUnavailableRecipes={hasUnavailableRecipes} />
+      <OrderCostSummary grocery={grocery} materialsCostCents={materialsCostCents} hasMaterialLines={activeMaterials.length > 0} hasUnavailableRecipes={hasUnavailableRecipes} />
 
       {/* Notes */}
       <div className="border-t border-border pt-6">

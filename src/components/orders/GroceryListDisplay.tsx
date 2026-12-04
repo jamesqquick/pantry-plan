@@ -1,13 +1,9 @@
 import { useState } from "react";
 import { formatDollars } from "@/lib/money";
 import {
-  toDisplayUnits,
+  groceryRowDisplay,
   formatDisplayQty,
 } from "@/lib/grocery/display-units";
-import {
-  costBasisToCanonicalDisplay,
-  costBasisToCanonicalQuantity,
-} from "@/lib/grocery/cost-basis-units";
 import type { GroceryListResult } from "@/lib/grocery/aggregate";
 
 type GroceryRow = GroceryListResult["totals"][number];
@@ -16,26 +12,6 @@ interface GroceryListDisplayProps {
   grocery: GroceryListResult;
   showCost?: boolean;
   showTotal?: boolean;
-}
-
-function formatIngredientLine(row: GroceryRow): { text: string; reason?: string } {
-  const canonicalUnit = costBasisToCanonicalDisplay(row.basisUnit);
-  const canonicalQty = costBasisToCanonicalQuantity(
-    row.totalBasisQty,
-    row.basisUnit,
-  );
-  const display = toDisplayUnits({
-    canonicalQty,
-    canonicalUnit,
-    ingredient: {
-      preferredDisplayUnit: row.preferredDisplayUnit ?? "AUTO",
-      purchaseUnit: row.purchaseUnit,
-      gramsPerCup: row.gramsPerCup ?? null,
-      gramsPerEach: row.gramsPerEach ?? null,
-      cupsPerEach: row.cupsPerEach ?? null,
-    },
-  });
-  return { text: display.displayText, reason: display.reason };
 }
 
 function batchContext(batches: number): string {
@@ -62,11 +38,11 @@ function buildPlainTextList(
   showCost: boolean,
 ): string {
   const lines = grocery.totals.map((row) => {
-    const display = formatIngredientLine(row);
+    const display = groceryRowDisplay(row);
     const reason = display.reason ? ` — ${display.reason}` : "";
     const cost = showCost && row.estimatedCostCents != null ? ` — ${formatDollars(row.estimatedCostCents)}` : "";
     const sources = row.sources.length > 0 ? ` — From ${sourceContext(row.sources)}` : "";
-    return `${row.name} — ${display.text}${reason}${cost}${sources}`;
+    return `${row.name} — ${display.displayText}${reason}${cost}${sources}`;
   });
 
   for (const issue of grocery.issues.unmapped) {
@@ -210,7 +186,7 @@ export function GroceryListDisplay({
       {grocery.totals.length > 0 && (
         <ul className="divide-y divide-border border-y border-border">
           {grocery.totals.map((row) => {
-            const display = formatIngredientLine(row);
+            const display = groceryRowDisplay(row);
             return (
               <li
                 key={row.groupKey}
@@ -218,7 +194,7 @@ export function GroceryListDisplay({
               >
                 <div className="min-w-0">
                   <p className="break-words font-medium [overflow-wrap:anywhere]">
-                    {row.name}{" "}<span className="font-normal text-muted-foreground">({display.text})</span>
+                    {row.name}{" "}<span className="font-normal text-muted-foreground">({display.displayText})</span>
                   </p>
                   {display.reason && (
                     <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
