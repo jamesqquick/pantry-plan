@@ -17,22 +17,20 @@ if (!user) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pat
 Astro.response.headers.set("Cache-Control", "private, no-store");
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
 
-const parsed = parseExpenseListUrl(Astro.url.searchParams);
-const filters = parsed.data ?? { sort: "newest" as const, page: 1 };
+const filters = parseExpenseListUrl(Astro.url.searchParams);
 const { page, ...criteria } = filters;
 const pageHref = (number: number) => expenseListHref(filters, number);
 const filtered = pageHref(1) !== "/expenses";
 let rows: Awaited<ReturnType<typeof listExpenses>> = [];
 let categories: Awaited<ReturnType<typeof listExpenseCategories>> = [];
 let loadFailed = false;
-if (parsed.error) Astro.response.status = 400;
 try {
   const db = createDb(env.DB);
   [categories, rows] = await Promise.all([
     listExpenseCategories(db, user.id, { includeArchived: true }),
-    parsed.data ? listExpenses(db, user.id, {
+    listExpenses(db, user.id, {
       ...criteria, limit: expensePageSize + 1, offset: (page - 1) * expensePageSize,
-    }) : [],
+    }),
   ]);
 } catch {
   console.error({ message: "Could not load expenses", path: "/expenses" });
@@ -61,17 +59,11 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
         <p class="text-body text-muted-foreground">Try again to see your purchases.</p>
         <a href={pageHref(page)} data-astro-reload class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Try again</a>
       </section>
-    ) : parsed.error ? (
-      <section role="alert" class="space-y-2 rounded-lg border border-destructive/30 bg-card p-6">
-        <h2 class="font-display text-xl">Some filters couldn’t be applied</h2>
-        <p class="text-body text-muted-foreground">{parsed.error}</p>
-      </section>
     ) : null}
 
-    <ExpenseFilters filters={parsed.formValues} categories={categories} dateError={parsed.dateError}
-      showReset={filtered || page > 1 || Boolean(parsed.error)} />
+    <ExpenseFilters filters={filters} categories={categories} showReset={filtered || page > 1} />
 
-    {!loadFailed && !parsed.error && (expenses.length === 0 ? (
+    {!loadFailed && (expenses.length === 0 ? (
       <section aria-labelledby="expense-list-empty" class="space-y-2 rounded-lg border border-dashed border-border bg-card/50 p-8 text-center">
         <h2 id="expense-list-empty" class="font-display text-xl">{page > 1 ? "No expenses on this page" : filtered ? "No matching expenses" : "No expenses yet"}</h2>
         <p class="text-body text-muted-foreground">
@@ -107,7 +99,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
         ))}
       </ul>
     ))}
-    {!loadFailed && !parsed.error && (hasNext || (page > 1 && expenses.length > 0)) && (
+    {!loadFailed && (hasNext || (page > 1 && expenses.length > 0)) && (
       <nav aria-label="Expense pages" class="flex flex-wrap items-center gap-3 text-sm">
         {page > 1 && <a href={pageHref(page - 1)} rel="prev" class={buttonClasses({ variant: "secondary" })}>Previous</a>}
         <span>Page {page}</span>

@@ -123,13 +123,15 @@ it("preserves filters and sorting across pages and handles an empty page", async
     SELECT printf('expense-%02d', day), 'cook', printf('Shop %02d', day), printf('2026-11-%02d', day)
     FROM days;
   `);
-  const query = "?merchant=Shop&source=manual&sort=oldest";
+  const query = "?search=Shop&sort=oldest";
   const html = await (await page("cook", undefined, false, query)).text();
   expect(html).not.toContain("Shop 26");
   expect(html).toMatch(/Shop 01[\s\S]*Shop 25/);
-  expect(html).toMatch(/name="merchant"[^>]*value="Shop"/);
+  expect(html).toMatch(/name="search"[^>]*value="Shop"/);
+  expect(html).not.toMatch(/name="(?:merchant|source)"/);
+  expect(html).toMatch(/<a href="\/expenses" class="[^"]*border-outline-strong[^"]*">Clear filters<\/a>/);
   expect(html).toMatch(/value="oldest" selected/);
-  expect(html).toMatch(/href="\/expenses\?merchant=Shop(?:&amp;|&)source=manual(?:&amp;|&)sort=oldest(?:&amp;|&)page=2" rel="next"/);
+  expect(html).toMatch(/href="\/expenses\?search=Shop(?:&amp;|&)sort=oldest(?:&amp;|&)page=2" rel="next"/);
 
   const secondQuery = `${query}&page=2`;
   const second = await (await page("cook", undefined, false, secondQuery)).text();
@@ -147,18 +149,19 @@ it("preserves filters and sorting across pages and handles an empty page", async
   expect(recent).toMatch(/Shop 26[\s\S]*Shop 02/);
 });
 
-it("validates bad URLs and distinguishes filtered results from a new account", async () => {
+it("ignores invalid URL filters and distinguishes filtered results from a new account", async () => {
   for (const query of ["?page=0", "?page=402", "?sort=nope", "?source=private", "?search=one&search=two"]) {
     const response = await page("cook", undefined, false, query);
-    expect(response.status).toBe(400);
-    expect(await response.text()).toContain("filters couldn’t be applied");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("No expenses yet");
   }
   const reversed = await page("cook", undefined, false, "?search=flour&startDate=2026-12-31&endDate=2026-12-01");
-  expect(reversed.status).toBe(400);
+  expect(reversed.status).toBe(200);
   const reversedHtml = await reversed.text();
-  expect(reversedHtml).toContain("The end date must be on or after the start date.");
+  expect(reversedHtml).not.toContain("The end date must be on or after the start date.");
+  expect(reversedHtml).not.toContain("filters couldn’t be applied");
   expect(reversedHtml).toMatch(/name="search"[^>]*value="flour"/);
-  expect(reversedHtml).toMatch(/name="endDate"[^>]*value="2026-12-01"[^>]*aria-invalid="true"/);
+  expect(reversedHtml).toMatch(/name="endDate" min="2026-12-31"/);
   expect(expenseFiltersSchema.safeParse({ startDate: "2026-12-31", endDate: "2026-12-01" }).success).toBe(false);
 
   const empty = await page("cook", undefined, false, "?search=flour&categoryId=default-ingredients");
@@ -171,13 +174,13 @@ it("validates bad URLs and distinguishes filtered results from a new account", a
 
 it("rejects embedded NULs instead of matching a truncated search pattern", async () => {
   for (const key of ["search", "merchant"]) {
-    const response = await page("cook", undefined, false, `?${key}=flour%00mill`);
-    expect(response.status).toBe(400);
     expect(() => listExpenses(db.db, "cook", { [key]: "flour\0mill" })).toThrow();
   }
+  const response = await page("cook", undefined, false, "?search=flour%00mill");
+  expect(await response.text()).not.toMatch(/name="search"[^>]*value=/);
 });
 
-it("combines owner-scoped merchant, notes, and item search with category, date, and source filters", async () => {
+it("combines owner-scoped merchant and item search with category and date filters", async () => {
   db.sqlite.exec(`
     INSERT INTO ExpenseCategory (id, userId, name, normalizedName, archivedAt)
     VALUES ('market-fees', 'cook', 'Market fees', 'market fees', 1000);
@@ -185,11 +188,11 @@ it("combines owner-scoped merchant, notes, and item search with category, date, 
       ('item', 'cook', 'Farm Shop', NULL, '2026-12-01', 'manual'),
       ('notes', 'cook', 'Farm Shop', '100%_organic\\crop', '2026-12-02', 'manual'),
       ('merchant', 'cook', 'Farm Shop 100%_organic\\crop', NULL, '2026-12-03', 'manual'),
-      ('missing-category', 'cook', 'Farm Shop', '100%_organic\\crop', '2026-12-02', 'manual'),
-      ('outside-dates', 'cook', 'Farm Shop', '100%_organic\\crop', '2026-12-04', 'manual'),
-      ('receipt', 'cook', 'Farm Shop', '100%_organic\\crop', '2026-12-02', 'receipt'),
-      ('wildcard', 'cook', 'Farm Shop', '100XXorganiccrop', '2026-12-02', 'manual'),
-      ('foreign', 'other', 'Farm Shop', '100%_organic\\crop', '2026-12-02', 'manual');
+      ('missing-category', 'cook', 'Farm Shop 100%_organic\\crop', NULL, '2026-12-02', 'manual'),
+      ('outside-dates', 'cook', 'Farm Shop 100%_organic\\crop', NULL, '2026-12-04', 'manual'),
+      ('receipt', 'cook', 'Farm Shop 100%_organic\\crop', NULL, '2026-12-02', 'receipt'),
+      ('wildcard', 'cook', 'Farm Shop 100XXorganiccrop', NULL, '2026-12-02', 'manual'),
+      ('foreign', 'other', 'Farm Shop 100%_organic\\crop', NULL, '2026-12-02', 'manual');
     UPDATE ExpenseCategory SET archivedAt = NULL WHERE id = 'market-fees';
     INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, categoryId)
     SELECT id || '-line', id, 0, 'Fee',
@@ -205,11 +208,13 @@ it("combines owner-scoped merchant, notes, and item search with category, date, 
     startDate: "2026-12-01", endDate: "2026-12-03", source: "manual",
   };
   const rows = await listExpenses(db.db, "cook", filters);
-  expect(rows.map(({ id }) => id)).toEqual(["merchant", "notes", "item"]);
+  expect(rows.map(({ id }) => id)).toEqual(["merchant", "item"]);
   const query = `?${new URLSearchParams(filters)}`;
   const html = await (await page("cook", undefined, false, query)).text();
   expect(html).toContain("Market fees (archived)");
   expect(html.match(/href="\/expenses\/item"/g)).toHaveLength(1);
+  expect(html).toContain('href="/expenses/receipt"');
+  expect(html).not.toContain('href="/expenses/notes"');
   expect(html).not.toContain('href="/expenses/foreign"');
 });
 

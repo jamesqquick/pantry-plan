@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 const noNullCharacters = /^[^\0]*$/;
-const dateRangeMessage = "The end date must be on or after the start date.";
 
 export const expenseFiltersSchema = z.object({
   search: z.string().trim().min(1).max(200).regex(noNullCharacters).optional(),
@@ -11,7 +10,7 @@ export const expenseFiltersSchema = z.object({
   endDate: z.iso.date().optional(),
   source: z.enum(["manual", "receipt"]).optional(),
 }).refine(({ startDate, endDate }) => !startDate || !endDate || startDate <= endDate, {
-  path: ["endDate"], message: dateRangeMessage,
+  path: ["endDate"], message: "The end date must be on or after the start date.",
 });
 
 export type ExpenseFilters = z.output<typeof expenseFiltersSchema>;
@@ -28,29 +27,30 @@ export const expensePageSize = 25;
 export const expenseMaxOffset = 10_000;
 export const expenseMaxPage = Math.floor(expenseMaxOffset / expensePageSize) + 1;
 
-const urlSchema = expenseFiltersSchema.safeExtend({
-  sort: expenseSortSchema,
+const { search, categoryId, startDate, endDate } = expenseFiltersSchema.shape;
+const urlSchema = z.object({
+  search: search.catch(undefined),
+  categoryId: categoryId.catch(undefined),
+  startDate: startDate.catch(undefined),
+  endDate: endDate.catch(undefined),
+  sort: expenseSortSchema.catch("newest"),
   page: z.string().regex(/^[1-9]\d{0,3}$/).transform(Number)
-    .pipe(z.number().max(expenseMaxPage)).optional().transform((page) => page ?? 1),
+    .pipe(z.number().max(expenseMaxPage)).optional().transform((page) => page ?? 1).catch(1),
+}).transform((filters) => {
+  if (filters.startDate && filters.endDate && filters.endDate < filters.startDate) {
+    return { ...filters, endDate: undefined, page: 1 };
+  }
+  return filters;
 });
 
-const urlKeys = Object.keys(urlSchema.shape) as (keyof typeof urlSchema.shape)[];
-export type ExpenseFilterFormValues = Partial<Record<Exclude<keyof typeof urlSchema.shape, "page">, string>>;
+const urlKeys = ["search", "categoryId", "startDate", "endDate", "sort", "page"] as const;
+export type ExpenseListFilters = z.output<typeof urlSchema>;
 
 export function parseExpenseListUrl(params: URLSearchParams) {
-  const values = Object.fromEntries(urlKeys.map((key) => [key, params.get(key)?.trim() || undefined]));
-  const formValues: ExpenseFilterFormValues = values;
-  if (urlKeys.some((key) => params.getAll(key).length > 1)) {
-    return { formValues, error: "Use one value per filter." } as const;
-  }
-  const result = urlSchema.safeParse(values);
-  if (!result.success) {
-    const dateError = result.error.issues.find((issue) => issue.path[0] === "endDate" && issue.code === "custom")?.message;
-    return { formValues, dateError, error: dateError && result.error.issues.length === 1
-      ? "Correct the date range below."
-      : "Check the search filters and page number, then try again." } as const;
-  }
-  return { formValues: result.data, data: result.data } as const;
+  return urlSchema.parse(Object.fromEntries(urlKeys.map((key) => {
+    const values = params.getAll(key);
+    return [key, values.length === 1 ? values[0]?.trim() || undefined : undefined];
+  })));
 }
 
 export function expenseListHref(filters: z.output<typeof urlSchema>, page = filters.page) {

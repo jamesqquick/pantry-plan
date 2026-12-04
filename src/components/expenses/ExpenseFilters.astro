@@ -1,27 +1,22 @@
 ---
 import { buttonClasses } from "@/components/ui/button-styles";
-import { expenseSortLabels, type ExpenseFilterFormValues } from "@/features/expenses/expense-filters";
+import { expenseSortLabels, type ExpenseListFilters } from "@/features/expenses/expense-filters";
 
 interface Props {
-  filters: ExpenseFilterFormValues;
+  filters: ExpenseListFilters;
   categories: { id: string; name: string; archivedAt: Date | null }[];
   showReset: boolean;
-  dateError?: string;
 }
 
-const { filters, categories, showReset, dateError } = Astro.props;
+const { filters, categories, showReset } = Astro.props;
 const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg-card px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 ---
-<form method="get" action="/expenses" role="search" aria-label="Filter expenses" class="space-y-4">
+<form method="get" action="/expenses" role="search" aria-label="Filter expenses" class="space-y-4" data-expense-filters>
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
     <label class="min-w-0 space-y-1 text-sm font-medium sm:col-span-2">
       <span class="block">Search expenses</span>
       <input type="search" name="search" maxlength="200" value={filters.search}
-        placeholder="Merchant, item name, or notes" class={fieldClass} />
-    </label>
-    <label class="min-w-0 space-y-1 text-sm font-medium">
-      <span class="block">Merchant</span>
-      <input type="search" name="merchant" maxlength="160" value={filters.merchant} class={fieldClass} />
+        placeholder="Item name or merchant" class={fieldClass} />
     </label>
     <label class="min-w-0 space-y-1 text-sm font-medium">
       <span class="block">Category</span>
@@ -41,17 +36,7 @@ const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg
     </label>
     <label class="min-w-0 space-y-1 text-sm font-medium">
       <span class="block">To date</span>
-      <input type="date" name="endDate" value={filters.endDate} class={fieldClass}
-        aria-invalid={dateError ? "true" : undefined} aria-describedby={dateError ? "expense-date-error" : undefined} />
-      {dateError && <span id="expense-date-error" class="block text-destructive">{dateError}</span>}
-    </label>
-    <label class="min-w-0 space-y-1 text-sm font-medium">
-      <span class="block">Entry source</span>
-      <select name="source" class={fieldClass}>
-        <option value="">All sources</option>
-        <option value="manual" selected={filters.source === "manual"}>Manual</option>
-        <option value="receipt" selected={filters.source === "receipt"}>Receipt</option>
-      </select>
+      <input type="date" name="endDate" value={filters.endDate} min={filters.startDate} class={fieldClass} />
     </label>
     <label class="min-w-0 space-y-1 text-sm font-medium">
       <span class="block">Sort by</span>
@@ -64,6 +49,20 @@ const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg
   </div>
   <div class="flex flex-wrap items-center gap-3">
     <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Apply filters</button>
-    {showReset && <a href="/expenses" class="btn-ghost min-h-11">Clear filters</a>}
+    {showReset && <a href="/expenses" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Clear filters</a>}
   </div>
 </form>
+
+<script>
+  document.addEventListener("input", (event) => {
+    const from = event.target;
+    if (!(from instanceof HTMLInputElement) || from.name !== "startDate") return;
+    const to = from.form?.matches("[data-expense-filters]")
+      ? from.form.querySelector<HTMLInputElement>('input[name="endDate"]')
+      : null;
+    if (!to) return;
+
+    to.min = from.value;
+    if (to.validity.rangeUnderflow) to.value = "";
+  });
+</script>

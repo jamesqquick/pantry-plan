@@ -48,7 +48,6 @@ export function listExpenses(db: Db, userId: string, raw?: unknown) {
     eq(expense.userId, userId),
     pattern ? or(
       sql`${expense.merchant} LIKE ${pattern} ESCAPE '\\'`,
-      sql`${expense.notes} LIKE ${pattern} ESCAPE '\\'`,
       matchesItem(sql`${expenseItem.name} LIKE ${pattern} ESCAPE '\\'`),
     ) : undefined,
     merchant ? sql`${expense.merchant} LIKE ${expenseSearchPattern(merchant)} ESCAPE '\\'` : undefined,
