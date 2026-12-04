@@ -1,0 +1,69 @@
+---
+import { buttonClasses } from "@/components/ui/button-styles";
+import { expenseSortLabels, type ExpenseFilterFormValues } from "@/features/expenses/expense-filters";
+
+interface Props {
+  filters: ExpenseFilterFormValues;
+  categories: { id: string; name: string; archivedAt: Date | null }[];
+  showReset: boolean;
+  dateError?: string;
+}
+
+const { filters, categories, showReset, dateError } = Astro.props;
+const fieldClass = "min-h-11 w-full min-w-0 rounded-input border border-input bg-card px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+---
+<form method="get" action="/expenses" role="search" aria-label="Filter expenses" class="space-y-4">
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <label class="min-w-0 space-y-1 text-sm font-medium sm:col-span-2">
+      <span class="block">Search expenses</span>
+      <input type="search" name="search" maxlength="200" value={filters.search}
+        placeholder="Merchant, item name, or notes" class={fieldClass} />
+    </label>
+    <label class="min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">Merchant</span>
+      <input type="search" name="merchant" maxlength="160" value={filters.merchant} class={fieldClass} />
+    </label>
+    <label class="min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">Category</span>
+      <select name="categoryId" class={fieldClass}>
+        <option value="">All categories</option>
+        {filters.categoryId && !categories.some(({ id }) => id === filters.categoryId) && (
+          <option value={filters.categoryId} selected>Unavailable category</option>
+        )}
+        {categories.map(({ id, name, archivedAt }) => (
+          <option value={id} selected={id === filters.categoryId}>{name}{archivedAt && " (archived)"}</option>
+        ))}
+      </select>
+    </label>
+    <label class="min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">From date</span>
+      <input type="date" name="startDate" value={filters.startDate} class={fieldClass} />
+    </label>
+    <label class="min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">To date</span>
+      <input type="date" name="endDate" value={filters.endDate} class={fieldClass}
+        aria-invalid={dateError ? "true" : undefined} aria-describedby={dateError ? "expense-date-error" : undefined} />
+      {dateError && <span id="expense-date-error" class="block text-destructive">{dateError}</span>}
+    </label>
+    <label class="min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">Entry source</span>
+      <select name="source" class={fieldClass}>
+        <option value="">All sources</option>
+        <option value="manual" selected={filters.source === "manual"}>Manual</option>
+        <option value="receipt" selected={filters.source === "receipt"}>Receipt</option>
+      </select>
+    </label>
+    <label class="min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">Sort by</span>
+      <select name="sort" class={fieldClass}>
+        {Object.entries(expenseSortLabels).map(([value, label]) => (
+          <option value={value} selected={value === filters.sort}>{label}</option>
+        ))}
+      </select>
+    </label>
+  </div>
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Apply filters</button>
+    {showReset && <a href="/expenses" class="btn-ghost min-h-11">Clear filters</a>}
+  </div>
+</form>

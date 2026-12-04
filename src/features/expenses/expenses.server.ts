@@ -1,5 +1,5 @@
 import { createId } from "@paralleldrive/cuid2";
-import { and, asc, desc, eq, exists, getTableColumns, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gte, isNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { expense, expenseCategory, expenseCreateRequest, expenseItem, type Db } from "@/db";
 import { chunkRows } from "@/db/chunked-insert";
 import { calculateExpenseTotals } from "./expense-totals";
@@ -30,10 +30,34 @@ function ownedExpense(userId: string, id: string) {
   return and(eq(expense.userId, userId), eq(expense.id, id));
 }
 
-export function listExpenses(db: Db, userId: string, input?: unknown) {
-  const { limit, offset } = expenseListSchema.parse(input);
-  return db.select().from(expense).where(eq(expense.userId, userId))
-    .orderBy(desc(expense.purchaseDate), desc(expense.id)).limit(limit).offset(offset);
+function expenseSearchPattern(value: string) {
+  return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+export function listExpenses(db: Db, userId: string, raw?: unknown) {
+  const { limit, offset, sort, search, merchant, categoryId, startDate, endDate, source } = expenseListSchema.parse(raw);
+  const matchesItem = (predicate: SQL) => exists(db.select({ id: expenseItem.id }).from(expenseItem)
+    .where(and(eq(expenseItem.expenseId, expense.id), predicate)));
+  const pattern = search && expenseSearchPattern(search);
+  const dateOrder = sort === "oldest"
+    ? sql`${expense.purchaseDate} ASC NULLS LAST`
+    : desc(expense.purchaseDate);
+  const totalOrder = sort === "highest" ? desc(expense.transactionTotalMinor)
+    : sort === "lowest" ? sql`${expense.transactionTotalMinor} ASC NULLS LAST` : undefined;
+  return db.select().from(expense).where(and(
+    eq(expense.userId, userId),
+    pattern ? or(
+      sql`${expense.merchant} LIKE ${pattern} ESCAPE '\\'`,
+      sql`${expense.notes} LIKE ${pattern} ESCAPE '\\'`,
+      matchesItem(sql`${expenseItem.name} LIKE ${pattern} ESCAPE '\\'`),
+    ) : undefined,
+    merchant ? sql`${expense.merchant} LIKE ${expenseSearchPattern(merchant)} ESCAPE '\\'` : undefined,
+    // Category and text qualify the purchase independently; either may match a different line.
+    categoryId ? matchesItem(eq(expenseItem.categoryId, categoryId)) : undefined,
+    startDate ? gte(expense.purchaseDate, startDate) : undefined,
+    endDate ? lte(expense.purchaseDate, endDate) : undefined,
+    source ? eq(expense.source, source) : undefined,
+  )).orderBy(...(totalOrder ? [totalOrder] : []), dateOrder, desc(expense.id)).limit(limit).offset(offset);
 }
 
 export async function getExpense(db: Db, userId: string, input: unknown) {
