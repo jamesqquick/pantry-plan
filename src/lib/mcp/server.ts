@@ -21,6 +21,20 @@ import {
 import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
 import { IngredientMeasurementValidationError } from "@/features/recipes/ingredient-measurements";
 import { IngredientReferenceError, searchIngredientCatalog } from "@/lib/ingredients/catalog";
+import {
+  createCatalogIngredient,
+  deleteCatalogIngredient,
+  getCatalogIngredient,
+  IngredientCatalogError,
+  updateCatalogIngredient,
+} from "@/lib/ingredients/manage-catalog";
+import {
+  createIngredientToolSchema,
+  editIngredientToolSchema,
+  ingredientDetailsOutputSchema,
+  ingredientIdOutputSchema,
+  ingredientIdToolSchema,
+} from "@/features/mcp/ingredient-tools.schemas";
 import { parseRecipeFromUrl } from "@/lib/parse/parse-recipe";
 import { isSafeHttpUrl } from "@/lib/url";
 import { authenticateMcpRequest, mcpAuthChallenge } from "./auth";
@@ -37,6 +51,7 @@ import { getBooleanFlag } from "@/lib/feature-flags";
 import {
   getRecipeSearchInstance,
   queueRecipeIndexSync,
+  recipeIdsUsingIngredient,
   type WaitUntil,
 } from "@/lib/search/recipe-index";
 import {
@@ -178,7 +193,27 @@ export function createServer(
   const queueIndexSync = (recipeIds: string[]) =>
     search
       ? queueRecipeIndexSync(db, search.env, search.waitUntil, recipeIds)
-      : Promise.resolve();
+      : Promise.resolve(true);
+
+  async function ingredientResult(
+    scope: "recipes:read" | "recipes:write",
+    failureMessage: string,
+    operation: () => Promise<{ data: { id: string }; message: string }>,
+  ) {
+    const denied = permissionError(scope);
+    if (denied) return denied;
+    if (await isRateLimited(rateLimit, userId)) return toolError("Too many requests. Please try again later.");
+    try {
+      const { data, message } = await operation();
+      return { content: [{ type: "text" as const, text: message }], structuredContent: data };
+    } catch (error) {
+      if (error instanceof IngredientCatalogError) {
+        return toolError(error.message);
+      }
+      console.error(JSON.stringify({ message: failureMessage }));
+      return toolError(failureMessage);
+    }
+  }
 
   server.registerTool(
     "create_recipe",
@@ -454,6 +489,79 @@ export function createServer(
         return toolError("Could not search the ingredient catalog.");
       }
     },
+  );
+
+  server.registerTool(
+    "get_ingredient",
+    toolConfig("get_ingredient", "recipes:read", {
+      title: "Get catalog ingredient",
+      description: "Read an ingredient's catalog details, purchase price and units, and conversions. Shared ingredients are read-only.",
+      inputSchema: ingredientIdToolSchema,
+      outputSchema: ingredientDetailsOutputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ id }) => ingredientResult("recipes:read", "Could not get the ingredient.", async () => {
+      const data = await getCatalogIngredient(db, userId, id);
+      return { data, message: JSON.stringify(data) };
+    }),
+  );
+
+  server.registerTool(
+    "create_ingredient",
+    toolConfig("create_ingredient", "recipes:write", {
+      title: "Create custom ingredient",
+      description: "Create an ingredient in your own catalog. Search first to avoid duplicates. Name is required; purchase and conversion details are optional. Use the returned ID to link recipe lines.",
+      inputSchema: createIngredientToolSchema,
+      outputSchema: ingredientIdOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }),
+    (input) => ingredientResult("recipes:write", "Could not create the ingredient.", async () => {
+      const data = await createCatalogIngredient(db, userId, input);
+      return { data, message: `Created "${input.name}" (${data.id}).` };
+    }),
+  );
+
+  server.registerTool(
+    "edit_ingredient",
+    toolConfig("edit_ingredient", "recipes:write", {
+      title: "Edit custom ingredient",
+      description: "Edit a custom ingredient by ID. Supply only the fields you want to change. To clear purchase or volume conversion details, pass null for all three related fields.",
+      inputSchema: editIngredientToolSchema,
+      outputSchema: ingredientIdOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    (input) => ingredientResult("recipes:write", "Could not edit the ingredient.", async () => {
+      const { id } = await updateCatalogIngredient(db, { userId, hideForeign: true }, input);
+      const message = `Updated ingredient ${id}.`;
+      if (input.name !== undefined && search) {
+        // A repeated rename can retry indexing even when the name already matches.
+        let queued = false;
+        try {
+          queued = await queueIndexSync(await recipeIdsUsingIngredient(db, id));
+        } catch {
+          console.error(JSON.stringify({ message: "Could not queue recipe search refresh after ingredient rename." }));
+        }
+        if (!queued) {
+          return { data: { id }, message: `${message} Recipe search refresh failed. Repeat the rename to retry if the current name still matches.` };
+        }
+      }
+      return { data: { id }, message };
+    }),
+  );
+
+  server.registerTool(
+    "delete_ingredient",
+    toolConfig("delete_ingredient", "recipes:write", {
+      title: "Delete custom ingredient",
+      description: "Permanently delete a custom ingredient by ID. Ask the user to confirm the specific ingredient before calling. Shared ingredients and ingredients still linked to a recipe cannot be deleted.",
+      inputSchema: ingredientIdToolSchema,
+      outputSchema: ingredientIdOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ id }) => ingredientResult("recipes:write", "Could not delete the ingredient.", async () => {
+      const data = await deleteCatalogIngredient(db, { userId, hideForeign: true }, id);
+      return { data, message: `Deleted ingredient ${id}.` };
+    }),
   );
 
   server.registerTool(

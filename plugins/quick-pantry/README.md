@@ -48,8 +48,8 @@ does not validate the complete OpenAI package.
 
 | Scope | Tools |
 | --- | --- |
-| `recipes:read` | `search_recipes`, `search_ingredients`, `get_recipe` |
-| `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe` |
+| `recipes:read` | `search_recipes`, `search_ingredients`, `get_recipe`, `get_ingredient` |
+| `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe`, `create_ingredient`, `edit_ingredient`, `delete_ingredient` |
 | `meal-plans:write` | `create_weekly_meal_plan` |
 | `orders:read` | `list_orders`, `get_order` |
 | `orders:write` | `create_order`, `update_order_status` |

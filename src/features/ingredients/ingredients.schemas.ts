@@ -15,19 +15,20 @@ function blankToNull(value: unknown) {
 
 const numericInput = z.union([z.number(), z.string().transform(Number)]);
 
-function optionalPositiveNumber(message: string) {
+function optionalFormNumber(schema: z.ZodNumber) {
   return z.preprocess(
     blankToNull,
-    numericInput.pipe(z.number().positive(message)).nullable(),
+    numericInput.pipe(schema).nullable(),
   ).optional();
 }
 
-function optionalNonnegativeNumber(message: string) {
-  return z.preprocess(
-    blankToNull,
-    numericInput.pipe(z.number().nonnegative(message)).nullable(),
-  ).optional();
-}
+export const ingredientMeasurementSchemas = {
+  purchasePrice: z.number().nonnegative("Enter a price of $0 or more."),
+  purchaseQuantity: z.number().positive("Enter how much you bought, greater than 0."),
+  volumeAmount: z.number().positive("Enter a volume amount greater than 0."),
+  volumeWeightGrams: z.number().positive("Enter a number greater than 0."),
+  gramsPerEach: z.number().positive("Enter a weight greater than 0, or leave it blank."),
+};
 
 function optionalEnum<T extends readonly [string, ...string[]]>(values: T) {
   return z.preprocess(blankToNull, z.enum(values).nullable()).optional();
@@ -55,13 +56,13 @@ const ingredientFields = z.object({
   name: z.string().trim().min(1, "Enter an ingredient name.").max(500),
   category: optionalString(100),
   defaultUnit: optionalEnum(INGREDIENT_UNITS),
-  purchasePrice: optionalNonnegativeNumber("Enter a price of $0 or more."),
-  purchaseQuantity: optionalPositiveNumber("Enter how much you bought, greater than 0."),
+  purchasePrice: optionalFormNumber(ingredientMeasurementSchemas.purchasePrice),
+  purchaseQuantity: optionalFormNumber(ingredientMeasurementSchemas.purchaseQuantity),
   purchaseUnit: optionalEnum(PURCHASE_UNITS),
-  volumeAmount: optionalPositiveNumber("Enter a volume amount greater than 0."),
+  volumeAmount: optionalFormNumber(ingredientMeasurementSchemas.volumeAmount),
   volumeUnit: optionalEnum(VOLUME_UNITS),
-  volumeWeightGrams: optionalPositiveNumber("Enter a number greater than 0."),
-  gramsPerEach: optionalPositiveNumber("Enter a weight greater than 0, or leave it blank."),
+  volumeWeightGrams: optionalFormNumber(ingredientMeasurementSchemas.volumeWeightGrams),
+  gramsPerEach: optionalFormNumber(ingredientMeasurementSchemas.gramsPerEach),
   notes: optionalString(2000),
   /** Optional global ingredient id (validated server-side: must exist and userId null). */
   baseIngredientId: z.string().min(1).max(100).optional(),
@@ -80,7 +81,7 @@ export function isVolumeDetailsCompleteOrEmpty(input: VolumeDetails) {
   return values.every((value) => value == null) || values.every((value) => value != null);
 }
 
-function validateDerivedMeasurements(input: IngredientPricingInput, ctx: z.RefinementCtx) {
+export function validateDerivedMeasurements(input: IngredientPricingInput, ctx: z.RefinementCtx) {
   const derived = deriveIngredientPricing(input);
   const hasValidPurchaseInputs = input.purchasePrice != null && Number.isFinite(input.purchasePrice) && input.purchasePrice >= 0 &&
     input.purchaseQuantity != null && Number.isFinite(input.purchaseQuantity) && input.purchaseQuantity > 0 && input.purchaseUnit != null;

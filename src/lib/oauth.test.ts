@@ -376,6 +376,10 @@ describe("Quick Pantry OAuth", () => {
       ["import_recipe_from_url", "recipes:write", false, false, false, true],
       ["search_recipes", "recipes:read", false, false, true, false],
       ["search_ingredients", "recipes:read", true, false, true, false],
+      ["get_ingredient", "recipes:read", true, false, true, false],
+      ["create_ingredient", "recipes:write", false, false, false, false],
+      ["edit_ingredient", "recipes:write", false, true, true, false],
+      ["delete_ingredient", "recipes:write", false, true, true, false],
       ["create_weekly_meal_plan", "meal-plans:write", false, true, true, false],
       ["list_orders", "orders:read", true, false, true, false],
       ["get_order", "orders:read", true, false, true, false],
@@ -391,7 +395,18 @@ describe("Quick Pantry OAuth", () => {
       _meta: { securitySchemes: [{ type: "oauth2", scopes: [scope] }] },
       annotations: { readOnlyHint, destructiveHint, idempotentHint, openWorldHint },
     })) } });
-    expect((body as { result: { tools: unknown[] } }).result.tools).toHaveLength(expected.length);
+    const { tools } = (body as { result: { tools: { name: string; inputSchema: unknown }[] } }).result;
+    expect(tools).toHaveLength(expected.length);
+    const createInput = tools.find(({ name }) => name === "create_ingredient")?.inputSchema;
+    const editInput = tools.find(({ name }) => name === "edit_ingredient")?.inputSchema;
+    for (const inputSchema of [createInput, editInput]) {
+      expect(inputSchema).toMatchObject({ properties: {
+        purchasePrice: { anyOf: [{ type: "number", minimum: 0 }, { type: "null" }] },
+        purchaseQuantity: { anyOf: [{ type: "number", exclusiveMinimum: 0 }, { type: "null" }] },
+      } });
+    }
+    expect(editInput).toMatchObject({ required: ["id"] });
+    expect(editInput).not.toHaveProperty("properties.baseIngredientId");
   });
 
   it("guards every tool before reading, fetching, or changing data without its scope", async () => {
@@ -406,6 +421,10 @@ describe("Quick Pantry OAuth", () => {
       ["get_recipe", "recipes:read", { recipeId: saved.recipeId }],
       ["search_recipes", "recipes:read", { query: "Keep" }],
       ["search_ingredients", "recipes:read", { query: "Salt" }],
+      ["get_ingredient", "recipes:read", { id: "example" }],
+      ["create_ingredient", "recipes:write", { name: "Unapproved ingredient" }],
+      ["edit_ingredient", "recipes:write", { id: "example", name: "Unapproved ingredient" }],
+      ["delete_ingredient", "recipes:write", { id: "example" }],
       ["create_recipe", "recipes:write", { title: "Unapproved", ingredients: [{ quantity: 1, unit: "CUP", displayText: "beans" }], instructions: ["Cook."] }],
       ["edit_recipe", "recipes:write", { recipeId: saved.recipeId, title: "Unapproved" }],
       ["import_recipe_from_url", "recipes:write", { url: "https://example.com/recipe" }],
