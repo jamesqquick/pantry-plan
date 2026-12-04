@@ -372,9 +372,10 @@ describe("Quick Pantry OAuth", () => {
     const expected = [
       ["create_recipe", "recipes:write", false, false, false, false],
       ["get_recipe", "recipes:read", true, false, true, false],
-      ["edit_recipe", "recipes:write", false, true, true, false],
+      ["edit_recipe", "recipes:write", false, true, false, false],
       ["import_recipe_from_url", "recipes:write", false, false, false, true],
       ["search_recipes", "recipes:read", false, false, true, false],
+      ["search_ingredients", "recipes:read", true, false, true, false],
       ["create_weekly_meal_plan", "meal-plans:write", false, true, true, false],
       ["list_orders", "orders:read", true, false, true, false],
       ["get_order", "orders:read", true, false, true, false],
@@ -404,6 +405,7 @@ describe("Quick Pantry OAuth", () => {
     const calls = [
       ["get_recipe", "recipes:read", { recipeId: saved.recipeId }],
       ["search_recipes", "recipes:read", { query: "Keep" }],
+      ["search_ingredients", "recipes:read", { query: "Salt" }],
       ["create_recipe", "recipes:write", { title: "Unapproved", ingredients: [{ quantity: 1, unit: "CUP", displayText: "beans" }], instructions: ["Cook."] }],
       ["edit_recipe", "recipes:write", { recipeId: saved.recipeId, title: "Unapproved" }],
       ["import_recipe_from_url", "recipes:write", { url: "https://example.com/recipe" }],

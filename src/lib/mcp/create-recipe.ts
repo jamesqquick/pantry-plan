@@ -1,9 +1,11 @@
 import { createId } from "@paralleldrive/cuid2";
 import type { Db } from "@/db";
-import { recipe, recipeIngredient, recipeInstruction } from "@/db";
+import { recipe, recipeInstruction } from "@/db";
 import type { CreateRecipeToolInput } from "@/features/mcp/mcp.schemas";
 import { chunkRows } from "@/db/chunked-insert";
 import { validateIngredientMeasurements } from "@/features/recipes/ingredient-measurements";
+import { validateIngredientReferences } from "@/lib/ingredients/catalog";
+import { insertRecipeIngredientStatements } from "./recipe-ingredients";
 import { mcpRecipeTagStatements } from "./recipe-tags";
 import { fetchRecipePhoto, putRecipePhoto, recipePhotoKey, recipePhotoUrl, removeRecipePhoto, type RecipePhotoStorage } from "@/lib/recipes/recipe-photos";
 
@@ -14,6 +16,7 @@ export async function createMcpRecipe(
   photoStorage?: RecipePhotoStorage,
 ): Promise<{ recipeId: string }> {
   validateIngredientMeasurements(input.ingredients);
+  await validateIngredientReferences(db, userId, input.ingredients);
 
   const photo = input.photoSourceUrl ? await fetchRecipePhoto(input.photoSourceUrl) : null;
   if (photo && !photoStorage) throw new RecipePhotoStorageUnavailableError();
@@ -25,17 +28,6 @@ export async function createMcpRecipe(
     sortOrder,
     text: text.trim(),
   }));
-  const ingredientRows = input.ingredients.map((item, sortOrder) => ({
-    recipeId,
-    ingredientId: null,
-    quantity: item.quantity,
-    unit: item.unit,
-    displayText: item.displayText.trim(),
-    rawText: item.rawText ?? null,
-    sectionName: item.sectionName ?? null,
-    sortOrder,
-  }));
-
   const statements = [
     db.insert(recipe).values({
       id: recipeId,
@@ -53,9 +45,7 @@ export async function createMcpRecipe(
     ...chunkRows(instructionRows, 4).map((chunk) =>
       db.insert(recipeInstruction).values(chunk),
     ),
-    ...chunkRows(ingredientRows, 9).map((chunk) =>
-      db.insert(recipeIngredient).values(chunk),
-    ),
+    ...insertRecipeIngredientStatements(db, recipeId, input.ingredients),
     ...mcpRecipeTagStatements(db, userId, recipeId, input.tags ?? []),
   ];
 

@@ -12,12 +12,15 @@ import {
   getRecipeToolSchema,
   importRecipeFromUrlToolSchema,
   recipeDetailsOutputSchema,
+  searchIngredientsOutputSchema,
+  searchIngredientsToolSchema,
   searchRecipesOutputSchema,
   searchRecipesToolSchema,
   weeklyMealPlanOutputSchema,
 } from "@/features/mcp/mcp.schemas";
 import { createTextOnlyRecipe } from "@/features/recipes/create-text-recipe";
 import { IngredientMeasurementValidationError } from "@/features/recipes/ingredient-measurements";
+import { IngredientReferenceError, searchIngredientCatalog } from "@/lib/ingredients/catalog";
 import { parseRecipeFromUrl } from "@/lib/parse/parse-recipe";
 import { isSafeHttpUrl } from "@/lib/url";
 import { authenticateMcpRequest, mcpAuthChallenge } from "./auth";
@@ -29,6 +32,7 @@ import { editMcpRecipe } from "./edit-recipe";
 import { RecipePhotoValidationError, type RecipePhotoStorage } from "@/lib/recipes/recipe-photos";
 import { getMcpRecipe } from "./get-recipe";
 import { RecipeNotFoundError, TagNotFoundError } from "./recipe-errors";
+import { RecipeIngredientLineError } from "./recipe-ingredients";
 import { getBooleanFlag } from "@/lib/feature-flags";
 import {
   getRecipeSearchInstance,
@@ -181,7 +185,7 @@ export function createServer(
     toolConfig("create_recipe", "recipes:write", {
       title: "Create recipe",
       description:
-        "Create a recipe in the authenticated user's Quick Pantry account. Optionally supply tags as names; existing account tags are reused and missing tags are created. Provide each ingredient's quantity, unit, and displayText as separate fields, for example { quantity: 2, unit: \"CUP\", displayText: \"flour\" }. Do not include measurements only in ingredient text; this tool does not parse them.",
+        "Create a recipe in the authenticated user's Quick Pantry account. Optionally supply tags as names; existing account tags are reused and missing tags are created. Provide each ingredient's quantity, unit, and displayText as separate fields, for example { quantity: 2, unit: \"CUP\", displayText: \"flour\" }. Do not include measurements only in ingredient text; this tool does not parse them. Set ingredientId using search_ingredients to link a line, or leave it unmapped with null or omission.",
       inputSchema: createRecipeToolSchema,
       outputSchema: createdRecipeOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -197,7 +201,7 @@ export function createServer(
         await queueIndexSync([result.recipeId]);
         return createRecipeResult(origin, result.recipeId, input.title);
       } catch (error) {
-        if (error instanceof IngredientMeasurementValidationError) {
+        if (error instanceof IngredientMeasurementValidationError || error instanceof IngredientReferenceError) {
           return toolError(error.message);
         }
         if (error instanceof RecipePhotoValidationError || error instanceof RecipePhotoStorageUnavailableError) return toolError(error.message);
@@ -217,7 +221,7 @@ export function createServer(
     toolConfig("get_recipe", "recipes:read", {
       title: "Get recipe",
       description:
-        "Get the complete editable recipe, including structured ingredients, ordered instructions, and tag names, from the authenticated user's Quick Pantry account. Quick Pantry-hosted photo URLs require the owner's browser session.",
+        "Get the complete editable recipe, including structured ingredients, ordered instructions, and tag names, from the authenticated user's Quick Pantry account. Each ingredient has a lineId for edit_recipe and an ingredientId for its catalog link, or null if unmapped. Quick Pantry-hosted photo URLs require the owner's browser session.",
       inputSchema: getRecipeToolSchema,
       outputSchema: recipeDetailsOutputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -252,10 +256,10 @@ export function createServer(
     toolConfig("edit_recipe", "recipes:write", {
       title: "Edit recipe",
       description:
-        "Partially edit a recipe in the authenticated user's Quick Pantry account. Omitted fields remain unchanged, null clears optional metadata, and supplied ingredients or instructions replace the complete ordered list. Supply tags as names to replace all tags, or an empty array to clear tags; existing account tags are reused and missing tags are created. The result includes saved tag names. Every ingredient requires an explicit quantity and supported unit, including stored ingredients when the list is omitted.",
+        "Partially edit a recipe in the authenticated user's Quick Pantry account. Omitted fields remain unchanged, null clears optional metadata, and supplied ingredients or instructions replace the complete ordered list. Reuse lineId from get_recipe to update a line. Omit ingredientId to keep its link, pass null to clear it, or pass a catalog ID to set it. Lines without lineId are new. If removing a linked line, explicitly set ingredientId (a catalog ID or null) on each new line. Supply tags as names to replace all tags, or an empty array to clear tags; existing account tags are reused and missing tags are created. The result includes saved tag names. Every ingredient requires an explicit quantity and supported unit, including stored ingredients when the list is omitted.",
       inputSchema: editRecipeToolSchema,
       outputSchema: recipeDetailsOutputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     }),
     async (input) => {
       const denied = permissionError("recipes:write");
@@ -269,7 +273,9 @@ export function createServer(
         const result = await getMcpRecipe(db, userId, input.recipeId, origin);
         return recipeDetailsResult(origin, result, "Updated recipe");
       } catch (error) {
-        if (error instanceof IngredientMeasurementValidationError) {
+        if (error instanceof IngredientMeasurementValidationError
+          || error instanceof IngredientReferenceError
+          || error instanceof RecipeIngredientLineError) {
           return toolError(error.message);
         }
         if (error instanceof RecipePhotoValidationError || error instanceof RecipePhotoStorageUnavailableError) return toolError(error.message);
@@ -413,6 +419,39 @@ export function createServer(
             ? error.message
             : "Could not search recipes.",
         );
+      }
+    },
+  );
+
+  server.registerTool(
+    "search_ingredients",
+    toolConfig("search_ingredients", "recipes:read", {
+      title: "Search ingredient catalog",
+      description: "Search up to 25 shared and custom Quick Pantry catalog ingredients by name. Use the returned IDs to link recipe lines with create_recipe or edit_recipe.",
+      inputSchema: searchIngredientsToolSchema,
+      outputSchema: searchIngredientsOutputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }),
+    async ({ query }) => {
+      const denied = permissionError("recipes:read");
+      if (denied) return denied;
+      if (await isRateLimited(rateLimit, userId)) {
+        return toolError("Too many requests. Please try again later.");
+      }
+      try {
+        const ingredients = await searchIngredientCatalog(db, userId, query);
+        return {
+          content: [{ type: "text" as const, text: ingredients.length
+            ? ingredients.map(({ name, id, source }) => `- ${name} (${source}): ${id}`).join("\n")
+            : "No catalog ingredients found." }],
+          structuredContent: { ingredients },
+        };
+      } catch (error) {
+        console.error(JSON.stringify({
+          message: "MCP ingredient catalog search failed",
+          error: error instanceof Error ? error.message : String(error),
+        }));
+        return toolError("Could not search the ingredient catalog.");
       }
     },
   );

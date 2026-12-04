@@ -108,7 +108,9 @@ keys from Profile at any time. Treat MCP keys like passwords.
 These recipe and meal-planning tools accept OAuth or MCP keys:
 
 - `create_recipe` creates a recipe in your account. Ingredients use structured
-  objects with `quantity`, `unit`, `displayText`, and optional `rawText` fields.
+  objects with `quantity`, `unit`, `displayText`, and optional `rawText` and
+  `sectionName` fields. Set `ingredientId` to link a catalog ingredient, or omit
+  it or pass `null` to leave the line unmapped.
   Pass optional `tags` as tag names to reuse existing tags or create missing ones
   in your account. Names are trimmed and duplicates are ignored. To copy a
   display photo into Quick Pantry, pass a public HTTPS `photoSourceUrl` instead
@@ -117,14 +119,22 @@ These recipe and meal-planning tools accept OAuth or MCP keys:
 - `search_recipes` searches your recipes. Pass an optional `tag` name to only
   search recipes with that tag. Natural-language search across ingredients,
   instructions, and notes is rolling out gradually; otherwise it matches titles.
+- `search_ingredients` searches your custom ingredients and the shared catalog
+  by name. Use a result's `id` as `ingredientId` on a recipe line.
 - `get_recipe` returns the complete recipe for a recipe ID, including ordered
-  instructions, structured ingredients, and tag names.
+  instructions, structured ingredients, and tag names. Each ingredient has a
+  `lineId` and an `ingredientId`, which is `null` when unmapped.
 - `edit_recipe` partially edits a recipe by ID. Omitted fields remain unchanged,
   `null` clears optional metadata, and supplied ingredients or instructions
   replace the complete ordered list. Replacement lists must contain at least one
   item. Supply `tags` as tag names to replace all tags, or `[]` to clear them.
   Omit `tags` to keep the current tags. The result includes the saved tag names.
   Pass `photoSourceUrl` to replace the display photo with a copied image.
+  When replacing ingredients, reuse each existing line's `lineId`. Omit
+  `ingredientId` to keep its link, pass `null` to clear it, or pass a catalog ID
+  to change it. Omit `sectionName` to keep the section, or pass `null` to remove
+  it. A line without `lineId` is new. If you remove a linked line, explicitly
+  set `ingredientId` on each new line so links cannot be dropped by accident.
 - `create_weekly_meal_plan` replaces a week with saved recipe IDs. Use
   `search_recipes` and `create_recipe` first when a recipe is not already saved.
 
