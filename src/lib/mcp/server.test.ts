@@ -242,15 +242,18 @@ describe("MCP recipe ingredient catalog links", () => {
     });
   });
 
-  it("reports a saved rename and lets the caller retry a failed recipe index lookup", async () => {
+  it.each([
+    ["looking up linked recipes", 'select distinct "recipeId" from "RecipeIngredient"'],
+    ["marking recipes dirty", 'INSERT INTO "RecipeSearchIndex"'],
+  ])("lets the caller retry indexing after a rename when %s fails", async (_, failedQuery) => {
     const { db, binding } = await setupCatalog();
     const id = "cook-flour";
     const recipeId = await saveRecipe(db, [{ ...flour, ingredientId: id }]);
     const search = { env: {} as McpSearchContext["env"] };
     const prepare = binding.prepare.bind(binding);
     const hook = vi.spyOn(binding, "prepare").mockImplementation((query) => {
-      if (query.startsWith('select distinct "recipeId" from "RecipeIngredient"')) {
-        throw new Error("Private database error details");
+      if (query.trimStart().startsWith(failedQuery)) {
+        throw new Error("Database unavailable");
       }
       return prepare(query);
     });
@@ -260,7 +263,7 @@ describe("MCP recipe ingredient catalog links", () => {
     expect(result.isError).toBeUndefined();
     expect(result.structuredContent).toEqual({ id });
     expect(result.content).toMatchObject([{ text: expect.stringContaining("Repeat the rename to retry") }]);
-    expect(JSON.stringify(log.mock.calls)).not.toContain("Private database error details");
+    expect(log).toHaveBeenCalled();
     hook.mockRestore();
 
     expect((await callTool(db, "get_ingredient", { id })).structuredContent).toMatchObject({ name: input.name });

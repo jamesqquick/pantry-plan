@@ -193,7 +193,7 @@ export function createServer(
   const queueIndexSync = (recipeIds: string[]) =>
     search
       ? queueRecipeIndexSync(db, search.env, search.waitUntil, recipeIds)
-      : Promise.resolve();
+      : Promise.resolve(true);
 
   async function ingredientResult(
     scope: "recipes:read" | "recipes:write",
@@ -535,11 +535,14 @@ export function createServer(
       const message = `Updated ingredient ${id}.`;
       if (input.name !== undefined && search) {
         // A repeated rename can retry indexing even when the name already matches.
+        let queued = false;
         try {
-          await queueIndexSync(await recipeIdsUsingIngredient(db, id));
+          queued = await queueIndexSync(await recipeIdsUsingIngredient(db, id));
         } catch {
           console.error(JSON.stringify({ message: "Could not queue recipe search refresh after ingredient rename." }));
-          return { data: { id }, message: `${message} Recipe search refresh failed. Repeat the rename to retry it.` };
+        }
+        if (!queued) {
+          return { data: { id }, message: `${message} Recipe search refresh failed. Repeat the rename to retry if the current name still matches.` };
         }
       }
       return { data: { id }, message };
