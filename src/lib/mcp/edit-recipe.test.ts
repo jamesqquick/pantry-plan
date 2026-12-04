@@ -18,7 +18,7 @@ function createFakeDb(found = true) {
       from: () => ({
         where: () => ({
           limit: async () => (found ? [{ id: "recipe-1" }] : []),
-          orderBy: async () => [{ quantity: 1, unit: "CUP", displayText: "stock" }],
+          orderBy: async () => [{ id: "stock-line", ingredientId: null, sectionName: null, quantity: 1, unit: "CUP", displayText: "stock", snapshot: "[]" }],
         }),
       }),
     }),

@@ -1,6 +1,6 @@
 import { ActionError, defineAction } from "astro:actions";
 import { createId } from "@paralleldrive/cuid2";
-import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import {
@@ -33,6 +33,11 @@ import {
   NEW_INGREDIENT_INSERT_PARAMS_PER_ROW,
 } from "@/lib/ingredients/recipe-mapping";
 import { normalizeIngredientName } from "@/lib/ingredients/normalize";
+import {
+  accessibleIngredient,
+  IngredientReferenceError,
+  validateIngredientReferences,
+} from "@/lib/ingredients/catalog";
 import {
   RecipePhotoValidationError,
   recipePhotoKey,
@@ -113,30 +118,16 @@ async function filterOwnedTagIds(
   return tagIds.filter((id) => ownedSet.has(id));
 }
 
-async function validateIngredientReferences(
+async function validateEditorIngredientReferences(
   db: ReturnType<typeof getDb>,
   userId: string,
   items: readonly { ingredientId?: string }[]
 ): Promise<void> {
-  const ids = [
-    ...new Set(items.flatMap((item) => item.ingredientId ? [item.ingredientId] : [])),
-  ];
-  for (const chunk of chunkInValues(ids, 1)) {
-    const accessible = await db
-      .select({ id: ingredient.id })
-      .from(ingredient)
-      .where(
-        and(
-          inArray(ingredient.id, chunk),
-          or(isNull(ingredient.userId), eq(ingredient.userId, userId))
-        )
-      );
-    if (accessible.length !== chunk.length) {
-      throw new ActionError({
-        code: "FORBIDDEN",
-        message: "An ingredient was not found or does not belong to you.",
-      });
-    }
+  try {
+    await validateIngredientReferences(db, userId, items);
+  } catch (error) {
+    if (!(error instanceof IngredientReferenceError)) throw error;
+    throw new ActionError({ code: "FORBIDDEN", message: error.message });
   }
 }
 
@@ -184,7 +175,7 @@ async function resolveRecipeIngredientCreates(
       .where(
         and(
           inArray(ingredient.normalizedName, names),
-          or(isNull(ingredient.userId), eq(ingredient.userId, userId)),
+          accessibleIngredient(userId),
         ),
       );
     matchingIngredients.push(...rows);
@@ -277,7 +268,7 @@ export const recipes = {
       const user = requireUser(ctx);
       const db = getDb();
 
-      await validateIngredientReferences(
+      await validateEditorIngredientReferences(
         db,
         user.id,
         input.ingredientsStructured.filter((item) => !item.createIngredientName),
@@ -387,7 +378,7 @@ export const recipes = {
         insertStatements: BatchItem<"sqlite">[];
       } | null = null;
       if (input.ingredientsStructured !== undefined) {
-        await validateIngredientReferences(
+        await validateEditorIngredientReferences(
           db,
           user.id,
           input.ingredientsStructured.filter((item) => !item.createIngredientName),

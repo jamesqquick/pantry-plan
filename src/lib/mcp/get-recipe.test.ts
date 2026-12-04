@@ -14,12 +14,16 @@ function createFakeDb(recipeRows: unknown[]) {
           : selectCount === 2
             ? [
                 {
+                  lineId: "line-1",
+                  ingredientId: "tomatoes",
                   quantity: 2,
                   unit: "COUNT",
                   displayText: "cans tomatoes",
                   rawText: "2 cans tomatoes",
                 },
                 {
+                  lineId: "line-2",
+                  ingredientId: null,
                   quantity: 1,
                   unit: "CUP",
                   displayText: "stock",
@@ -75,12 +79,14 @@ describe("getMcpRecipe", () => {
       notes: "Add basil.",
       ingredients: [
         {
+          lineId: "line-1",
+          ingredientId: "tomatoes",
           quantity: 2,
           unit: "COUNT",
           displayText: "cans tomatoes",
           rawText: "2 cans tomatoes",
         },
-        { quantity: 1, unit: "CUP", displayText: "stock", rawText: null },
+        { lineId: "line-2", ingredientId: null, quantity: 1, unit: "CUP", displayText: "stock", rawText: null },
       ],
       instructions: ["Combine ingredients", "Simmer"],
       tags: ["Dinner", "Soup"],

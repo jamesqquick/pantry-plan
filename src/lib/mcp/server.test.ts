@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebStandardStreamableHTTPServerTransport, type CallToolResult } from "@modelcontextprotocol/server";
 import type { DatabaseSync } from "node:sqlite";
-import { recipe, recipeIngredient, recipeInstruction, recipeSearchIndex, recipeTag, tag, user, type Db } from "@/db";
+import { ingredient, recipe, recipeIngredient, recipeInstruction, recipeSearchIndex, recipeTag, tag, user, type Db } from "@/db";
 import { createTestDb } from "@/test/d1";
-import { createdRecipeOutputSchema } from "@/features/mcp/mcp.schemas";
+import { createdRecipeOutputSchema, recipeDetailsOutputSchema, searchIngredientsOutputSchema } from "@/features/mcp/mcp.schemas";
 import { parseRecipeFromUrl } from "@/lib/parse/parse-recipe";
 import { createServer, isRecipeAiSearchEnabled, RECIPE_AI_SEARCH_FLAG, type McpSearchContext } from "./server";
 import { createMcpRecipe } from "./create-recipe";
@@ -76,6 +76,186 @@ async function setupDb() {
   await test.db.insert(user).values({ id: "cook", name: "Cook", email: "cook@example.test" });
   return test;
 }
+
+describe("MCP recipe ingredient catalog links", () => {
+  async function setupCatalog() {
+    const test = await setupDb();
+    const { db } = test;
+    await db.insert(user).values({ id: "other", name: "Other", email: "other@example.test" });
+    await db.insert(ingredient).values([
+      { id: "global-flour", name: "Flour", normalizedName: "flour", costBasisUnit: "G" },
+      { id: "cook-flour", name: "Flour", normalizedName: "flour", costBasisUnit: "G", userId: "cook" },
+      { id: "foreign-flour", name: "Flour", normalizedName: "flour", costBasisUnit: "G", userId: "other" },
+    ]);
+    return test;
+  }
+
+  const flour = { quantity: 1, unit: "CUP", displayText: "flour" } as const;
+  const baseRecipe = { title: "Cookies", instructions: ["Mix and bake."] };
+
+  async function saveRecipe(db: Db, ingredients: Record<string, unknown>[]) {
+    const created = await callTool(db, "create_recipe", { ...baseRecipe, ingredients });
+    expect(created.isError).toBeUndefined();
+    return createdRecipeOutputSchema.parse(created.structuredContent).recipeId;
+  }
+
+  async function readRecipe(db: Db, recipeId: string) {
+    const result = await callTool(db, "get_recipe", { recipeId });
+    expect(result.isError).toBeUndefined();
+    return recipeDetailsOutputSchema.parse(result.structuredContent);
+  }
+
+  it("finds shared and own catalog entries but excludes other accounts", async () => {
+    const { db } = await setupCatalog();
+    const result = await callTool(db, "search_ingredients", { query: "  FLOUR  " });
+    expect(result.isError).toBeUndefined();
+    expect(searchIngredientsOutputSchema.parse(result.structuredContent)).toEqual({
+      ingredients: [
+        { id: "cook-flour", name: "Flour", normalizedName: "flour", source: "custom" },
+        { id: "global-flour", name: "Flour", normalizedName: "flour", source: "global" },
+      ],
+    });
+    expect(result.content).toMatchObject([{ text: expect.stringContaining("cook-flour") }]);
+    expect((await callTool(db, "search_ingredients", { query: "  " })).structuredContent)
+      .toEqual({ ingredients: [] });
+  });
+
+  it("creates and reads links, then uses line IDs to reorder, edit, clear and set links", async () => {
+    const { db } = await setupCatalog();
+    const recipeId = await saveRecipe(db, [
+      { ...flour, sectionName: "Dough", ingredientId: "global-flour" },
+      { ...flour, sectionName: "Filling", ingredientId: "cook-flour" },
+      { ...flour, sectionName: "Filling", ingredientId: null },
+    ]);
+    const { ingredients: [dough, filling, unmapped] } = await readRecipe(db, recipeId);
+    expect([dough, filling, unmapped]).toMatchObject([
+      { lineId: expect.any(String), ingredientId: "global-flour", sectionName: "Dough" },
+      { lineId: expect.any(String), ingredientId: "cook-flour", sectionName: "Filling" },
+      { lineId: expect.any(String), ingredientId: null, sectionName: "Filling" },
+    ]);
+
+    const unchanged = await callTool(db, "edit_recipe", { recipeId, notes: "Keep the lines." });
+    expect(recipeDetailsOutputSchema.parse(unchanged.structuredContent).ingredients).toEqual([dough, filling, unmapped]);
+
+    const { ingredientId: _omittedLink, sectionName: _omittedSection, ...retained } = filling!;
+    const ingredients = [
+      { ...retained, quantity: 125, unit: "G", displayText: "sifted flour" },
+      { ...unmapped, ingredientId: "global-flour" },
+      { ...dough, ingredientId: null },
+    ];
+    const edited = await callTool(db, "edit_recipe", { recipeId, ingredients });
+    expect(edited.isError).toBeUndefined();
+    const expected = [{ ...ingredients[0], ingredientId: "cook-flour", sectionName: "Filling" }, ...ingredients.slice(1)];
+    expect(recipeDetailsOutputSchema.parse(edited.structuredContent).ingredients).toEqual(expected);
+    expect((await readRecipe(db, recipeId)).ingredients).toEqual(expected);
+
+    const invalidUnit = await callTool(db, "edit_recipe", {
+      recipeId,
+      ingredients: [{ ...ingredients[0], unit: "INVALID" }, ...ingredients.slice(1)],
+    });
+    expect(invalidUnit.isError).toBe(true);
+    expect((await readRecipe(db, recipeId)).ingredients).toEqual(expected);
+  });
+
+  it.each(["missing-flour", "foreign-flour"])("rejects %s on create and edit before writing", async (ingredientId) => {
+    const { db } = await setupCatalog();
+    const recipeId = await saveRecipe(db, [{ ...flour, ingredientId: "global-flour" }]);
+    const before = await readRecipe(db, recipeId);
+    const create = await callTool(db, "create_recipe", {
+      ...baseRecipe, ingredients: [flour, { ...flour, ingredientId }],
+    });
+    const edit = await callTool(db, "edit_recipe", {
+      recipeId, title: "Do not save", instructions: ["Do not save."],
+      ingredients: [{ ...before.ingredients[0], ingredientId }],
+    });
+    for (const result of [create, edit]) {
+      expect(result.isError).toBe(true);
+      expect(result.content).toMatchObject([{ text: "An ingredient was not found or does not belong to you." }]);
+    }
+    expect(await db.select({ id: recipe.id }).from(recipe)).toEqual([{ id: recipeId }]);
+    expect(await readRecipe(db, recipeId)).toEqual(before);
+  });
+
+  it("rejects ambiguous replacements and duplicate, stale, or unrelated line IDs", async () => {
+    const { db } = await setupCatalog();
+    const recipeId = await saveRecipe(db, [{ ...flour, ingredientId: "global-flour" }]);
+    const otherRecipeId = await saveRecipe(db, [flour]);
+    const before = await readRecipe(db, recipeId);
+    const { ingredients: [unrelated] } = await readRecipe(db, otherRecipeId);
+    const [linked] = before.ingredients;
+    const rejected = [
+      { ingredients: [flour], message: /remove a linked line/ },
+      { ingredients: [linked, linked], message: /only once/ },
+      { ingredients: [unrelated], message: /belong to this recipe/ },
+      { ingredients: [{ ...flour, lineId: "stale" }], message: /current line IDs/ },
+    ];
+    for (const { ingredients, message } of rejected) {
+      const result = await callTool(db, "edit_recipe", { recipeId, title: "Do not save", ingredients });
+      expect(result.isError).toBe(true);
+      expect(result.content).toMatchObject([{ text: expect.stringMatching(message) }]);
+      expect(await readRecipe(db, recipeId)).toEqual(before);
+    }
+
+    const replaced = await callTool(db, "edit_recipe", { recipeId, ingredients: [{ ...flour, ingredientId: null }] });
+    expect(replaced.isError).toBeUndefined();
+    const after = await readRecipe(db, recipeId);
+    expect(after.ingredients).toMatchObject([{ ...flour, ingredientId: null }]);
+    expect(after.ingredients[0]?.lineId).not.toBe(linked?.lineId);
+  });
+
+  it("rejects invalid section order after filling in omitted sections", async () => {
+    const { db } = await setupCatalog();
+    const recipeId = await saveRecipe(db, [{ ...flour, sectionName: "Dough" }, { ...flour, sectionName: "Filling" }]);
+    const before = await readRecipe(db, recipeId);
+    const [dough, filling] = before.ingredients;
+    const { sectionName: _omitted, ...retained } = dough!;
+    const unsectioned = { ...filling, sectionName: null };
+    const invalid = await callTool(db, "edit_recipe", { recipeId, ingredients: [retained, unsectioned] });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content).toMatchObject([{ text: expect.stringContaining("before the first section") }]);
+    expect(await readRecipe(db, recipeId)).toEqual(before);
+
+    const edited = await callTool(db, "edit_recipe", { recipeId, ingredients: [unsectioned, retained] });
+    expect(edited.isError).toBeUndefined();
+    const after = await readRecipe(db, recipeId);
+    expect(after.ingredients.map(({ lineId, sectionName }) => [lineId, sectionName])).toEqual([
+      [filling?.lineId, undefined],
+      [dough?.lineId, "Dough"],
+    ]);
+  });
+
+  it.each([
+    { retain: true, concurrentChange: { ingredientId: "cook-flour" } },
+    { retain: false, concurrentChange: { ingredientId: "cook-flour" } },
+    { retain: true, concurrentChange: { quantity: 2 } },
+  ])("rejects a stale edit after $concurrentChange (retain line: $retain)", async ({ retain, concurrentChange }) => {
+    const { db, binding, sqlite } = await setupCatalog();
+    const recipeId = await saveRecipe(db, [flour]);
+    const before = await readRecipe(db, recipeId);
+    const [line] = before.ingredients;
+    const batch = binding.batch.bind(binding);
+    vi.spyOn(binding, "batch").mockImplementationOnce(async (statements) => {
+      sqlite.prepare("UPDATE RecipeIngredient SET ingredientId = ?, quantity = ? WHERE id = ?")
+        .run(concurrentChange.ingredientId ?? null, concurrentChange.quantity ?? flour.quantity, line!.lineId);
+      return batch(statements);
+    });
+
+    const ingredients = retain ? [{ ...flour, lineId: line?.lineId }] : [flour];
+    const edited = await callTool(db, "edit_recipe", { recipeId, ingredients, title: "Do not save" });
+    expect(edited.isError).toBe(true);
+    expect(edited.content).toMatchObject([{ text: expect.stringContaining("changed during this edit") }]);
+    expect(await readRecipe(db, recipeId)).toEqual({
+      ...before, ingredients: [{ ...line, ...concurrentChange }],
+    });
+  });
+
+  it("does not disclose private catalog IDs on legacy cross-account links", async () => {
+    const { db } = await setupCatalog();
+    const recipeId = await saveRecipe(db, [flour]);
+    await db.update(recipeIngredient).set({ ingredientId: "foreign-flour" });
+    expect((await readRecipe(db, recipeId)).ingredients).toMatchObject([{ ...flour, ingredientId: null }]);
+  });
+});
 
 it("returns an app URL for managed photos and preserves the object when an edit echoes that URL", async () => {
   const { db, sqlite } = await setupDb();

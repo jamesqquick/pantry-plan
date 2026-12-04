@@ -1,5 +1,5 @@
 import { ActionError, defineAction } from "astro:actions";
-import { and, asc, count, desc, eq, isNull, like, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, isNull, like, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import {
   ingredientCreateSchema,
@@ -14,6 +14,7 @@ import {
   VOLUME_GROUP_ERROR,
 } from "@/features/ingredients/ingredients.schemas";
 import { normalizeIngredientName } from "@/lib/ingredients/normalize";
+import { searchIngredientCatalog } from "@/lib/ingredients/catalog";
 import { deriveIngredientPricing } from "@/lib/ingredients/pricing";
 import {
   ingredient,
@@ -37,7 +38,6 @@ export type GlobalIngredientBasePrefillData = Pick<Ingredient,
   | "gramsPerEach" | "preferredDisplayUnit" | "notes"
 >;
 
-const PICKER_SEARCH_TAKE = 25;
 const GLOBAL_BASE_SEARCH_TAKE = 25;
 
 /**
@@ -405,39 +405,7 @@ export const ingredients = {
     input: z.object({ query: ingredientSearchQuerySchema }),
     handler: async ({ query }, ctx): Promise<Array<PickerIngredient & { normalizedName: string }>> => {
       const user = requireUser(ctx);
-      if (query.length === 0) return [];
-      const db = getDb();
-      const exactName = eq(ingredient.normalizedName, normalizeIngredientName(query));
-
-      const rows = await db
-        .select({
-          id: ingredient.id,
-          name: ingredient.name,
-          normalizedName: ingredient.normalizedName,
-          userId: ingredient.userId,
-        })
-        .from(ingredient)
-        .where(
-          and(
-            or(isNull(ingredient.userId), eq(ingredient.userId, user.id)),
-            or(
-              like(ingredient.name, `%${query}%`),
-              like(ingredient.normalizedName, `%${query}%`),
-              exactName,
-            )
-          )
-        )
-        // user-owned first: in SQLite NULLs sort before non-NULLs in ASC,
-        // so DESC puts non-NULL userId (user-owned) first, NULLs (global) last.
-        .orderBy(desc(exactName), desc(ingredient.userId), asc(ingredient.normalizedName))
-        .limit(PICKER_SEARCH_TAKE);
-
-      return rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        normalizedName: r.normalizedName,
-        source: r.userId === null ? ("global" as const) : ("custom" as const),
-      }));
+      return searchIngredientCatalog(getDb(), user.id, query);
     },
   }),
 
