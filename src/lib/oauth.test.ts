@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { material, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, order, plannedMeal, recipe, recipeSearchIndex, recipeTag, session, tag, user, verification } from "@/db";
+import { material, mcpOrderRequest, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, order, orderItem, orderMaterial, plannedMeal, recipe, recipeSearchIndex, recipeTag, session, tag, user, verification } from "@/db";
 import { createTestDb } from "@/test/d1";
 import { createAuth } from "./auth";
 import { CHATGPT_CLIENT_ID, getOAuthUrls, OAUTH_SCOPES } from "./oauth";
@@ -141,7 +141,7 @@ async function setup() {
   await db.update(user).set({ role: "ADMIN" }).where(eq(user.id, admin.id));
   await configureChatgptClient(db, auth, new Headers({ cookie: admin.cookie }), origin, redirectUri);
   const owner = await signUp("owner@example.com");
-  return { db, auth, env, origin, post, signUp, authorization, approve, exchange, refresh, connect, mcp, callTool, admin, owner };
+  return { db, sqlite, auth, env, origin, post, signUp, authorization, approve, exchange, refresh, connect, mcp, callTool, admin, owner };
 }
 
 function sessionCookie(response: Response) {
@@ -385,6 +385,8 @@ describe("Quick Pantry OAuth", () => {
       ["get_order", "orders:read", true, false, true, false],
       ["create_order", "orders:write", false, false, true, false],
       ["update_order_status", "orders:write", false, true, true, false],
+      ["edit_order", "orders:write", false, true, false, false],
+      ["delete_order", "orders:write", false, true, true, false],
       ["list_materials", "orders:read", true, false, true, false],
       ["get_material", "orders:read", true, false, true, false],
       ["create_material", "orders:write", false, false, false, false],
@@ -448,6 +450,8 @@ describe("Quick Pantry OAuth", () => {
       ["get_order", "orders:read", { orderId: "example" }],
       ["create_order", "orders:write", { requestId: crypto.randomUUID(), name: "Denied", items: [{ recipeId: saved.recipeId, batches: 1 }] }],
       ["update_order_status", "orders:write", { orderId: "example", status: "READY" }],
+      ["edit_order", "orders:write", { orderId: "example", name: "Denied" }],
+      ["delete_order", "orders:write", { orderId: "example", confirm: true }],
       ["list_materials", "orders:read", {}],
       ["get_material", "orders:read", { id: "example" }],
       ["create_material", "orders:write", { name: "Box", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 100 }],
@@ -511,6 +515,173 @@ describe("Quick Pantry OAuth", () => {
     expect((await callTool(token, "create_order", pickup)).body)
       .toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
     expect(await db.select().from(order)).toMatchObject([{ fulfillmentMethod: "PICKUP", deliveryAddress: null }]);
+  });
+
+  it("patches an order without changing omitted fields, and preserves material price snapshots on list edits", async () => {
+    const { db, connect, callTool, origin, owner } = await setup();
+    const { access_token: token } = await connect(owner);
+    await db.insert(recipe).values([
+      { id: "cookies", userId: owner.id, title: "Cookies" },
+      { id: "brownies", userId: owner.id, title: "Brownies" },
+    ]);
+    await db.insert(material).values({
+      id: "boxes", userId: owner.id, name: "Boxes", category: "Boxes & containers",
+      usageUnit: "each", packageQuantity: 10, packagePriceCents: 200,
+    });
+    const input = {
+      name: "Friday delivery", customerName: "Sam", customerContact: "sam@example.test",
+      deliveryAddress: "10 Test St", fulfillmentMethod: "DELIVERY",
+      totalCostCents: 2500, dueDate: "2026-12-04", dueTime: "15:30", notes: "Doorbell",
+      requestId: crypto.randomUUID(), items: [{ recipeId: "cookies", batches: 1 }],
+      materials: [{ materialId: "boxes", quantity: 1 }],
+    };
+    const created = await callTool(token, "create_order", input);
+    expect(created.body).toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
+    const [saved] = await db.select().from(order);
+    const orderId = saved!.id;
+    const beforeItems = await db.select().from(orderItem);
+    const beforeMaterials = await db.select().from(orderMaterial);
+    const edit = (patch: Record<string, unknown>) => callTool(token, "edit_order", { orderId, ...patch });
+    const link = { result: { structuredContent: { orderId, orderUrl: `${origin}/orders/${orderId}` } } };
+
+    expect((await edit({ name: "Friday pickup" })).body).toMatchObject(link);
+    const [renamed] = await db.select().from(order);
+    expect(renamed).toEqual({ ...saved, name: "Friday pickup", updatedAt: renamed!.updatedAt });
+    expect(await db.select().from(orderItem)).toEqual(beforeItems);
+    expect(await db.select().from(orderMaterial)).toEqual(beforeMaterials);
+
+    await db.update(material).set({ packagePriceCents: 500 }).where(eq(material.id, "boxes"));
+    expect((await edit({
+      fulfillmentMethod: "PICKUP", customerName: null, customerContact: null, dueDate: null, dueTime: null,
+      notes: null, totalCostCents: 0, items: [{ recipeId: "brownies", batches: 0.5 }],
+      materials: [{ materialId: "boxes", quantity: 3 }],
+    })).body).toMatchObject(link);
+    expect((await callTool(token, "get_order", { orderId })).body).toMatchObject({ result: { structuredContent: {
+      orderId, name: "Friday pickup", fulfillmentMethod: "PICKUP", deliveryAddress: null, status: "DRAFT",
+      customerName: null, customerContact: null, dueDate: null, dueTime: null, notes: null, totalCostCents: 0,
+      items: [{ recipeId: "brownies", batches: 0.5 }],
+      materials: [{ materialId: "boxes", unitCostCents: 20, quantity: 3 }],
+    } } });
+    expect((await edit({ materials: [] })).body).toMatchObject(link);
+    expect(await db.select().from(orderMaterial)).toEqual([]);
+    expect(await db.select().from(orderItem)).toMatchObject([{ orderId, recipeId: "brownies", batches: 0.5 }]);
+    expect((await edit({ deliveryAddress: "Hidden address" })).body).toMatchObject(link);
+    expect((await edit({ fulfillmentMethod: "DELIVERY" })).body).toMatchObject(link);
+    expect((await callTool(token, "get_order", { orderId })).body)
+      .toMatchObject({ result: { structuredContent: { deliveryAddress: null } } });
+    expect((await edit({ deliveryAddress: "12 Test St" })).body).toMatchObject(link);
+    expect((await callTool(token, "get_order", { orderId })).body)
+      .toMatchObject({ result: { structuredContent: { deliveryAddress: "12 Test St" } } });
+    expect((await callTool(token, "create_order", input)).body).toMatchObject(link);
+  });
+
+  it("rolls back order details and recipe changes if the material write fails", async () => {
+    const { db, sqlite, connect, callTool, owner } = await setup();
+    const { access_token: token } = await connect(owner);
+    await db.insert(order).values({ id: "order", userId: owner.id, name: "Original" });
+    await db.insert(recipe).values([
+      { id: "cookies", userId: owner.id, title: "Cookies" },
+      { id: "brownies", userId: owner.id, title: "Brownies" },
+    ]);
+    await db.insert(orderItem).values({ orderId: "order", recipeId: "cookies", batches: 1 });
+    await db.insert(material).values({
+      id: "boxes", userId: owner.id, name: "Boxes", category: "Boxes & containers",
+      usageUnit: "each", packageQuantity: 10, packagePriceCents: 200,
+    });
+    sqlite.exec(`CREATE TRIGGER fail_material_insert BEFORE INSERT ON "OrderMaterial"
+      BEGIN SELECT RAISE(ABORT, 'material insert failed'); END`);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await callTool(token, "edit_order", {
+      orderId: "order", name: "Updated", items: [{ recipeId: "brownies", batches: 2 }],
+      materials: [{ materialId: "boxes", quantity: 1 }],
+    })).body).toMatchObject({ result: { isError: true, content: [{ text: "Could not edit the order." }] } });
+    expect(log).toHaveBeenCalled();
+    expect(await db.select().from(order)).toMatchObject([{ id: "order", name: "Original" }]);
+    expect(await db.select().from(orderItem)).toMatchObject([{ orderId: "order", recipeId: "cookies", batches: 1 }]);
+    expect(await db.select().from(orderMaterial)).toEqual([]);
+  });
+
+  it("returns not found if deletion wins after recipe validation", async () => {
+    const { db, sqlite, env, connect, callTool, owner } = await setup();
+    const { access_token: token } = await connect(owner);
+    await db.insert(order).values({ id: "order", userId: owner.id });
+    await db.insert(recipe).values({ id: "cookies", userId: owner.id, title: "Cookies" });
+    const batch = env.DB.batch.bind(env.DB);
+    const race = vi.spyOn(env.DB, "batch").mockImplementationOnce((statements) => {
+      sqlite.prepare('DELETE FROM "Order" WHERE id = ?').run("order");
+      return batch(statements);
+    });
+    expect((await callTool(token, "edit_order", {
+      orderId: "order", items: [{ recipeId: "cookies", batches: 1 }],
+    })).body).toMatchObject({ result: { isError: true, content: [{ text: "Order not found." }] } });
+    expect(race).toHaveBeenCalledOnce();
+    expect(await db.select().from(orderItem)).toEqual([]);
+  });
+
+  it("keeps cancellation separate from confirmed deletion and does not recreate deleted orders on retry", async () => {
+    const { db, connect, callTool, owner } = await setup();
+    const { access_token: token } = await connect(owner);
+    await db.insert(recipe).values({ id: "cookies", userId: owner.id, title: "Cookies" });
+    await db.insert(material).values({
+      id: "boxes", userId: owner.id, name: "Boxes", category: "Boxes & containers",
+      usageUnit: "each", packageQuantity: 10, packagePriceCents: 200,
+    });
+    const input = { name: "Cookie order", requestId: crypto.randomUUID(),
+      items: [{ recipeId: "cookies", batches: 1 }], materials: [{ materialId: "boxes", quantity: 1 }],
+    };
+    expect((await callTool(token, "create_order", input)).body)
+      .toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
+    const [saved] = await db.select().from(order);
+    const orderId = saved!.id;
+    for (const args of [{ orderId }, { orderId, confirm: false }]) {
+      expect((await callTool(token, "delete_order", args)).body).toMatchObject({ result: { isError: true } });
+    }
+    expect((await callTool(token, "update_order_status", { orderId, status: "CANCELLED" })).body)
+      .toMatchObject({ result: { structuredContent: { orderId, status: "CANCELLED" } } });
+    expect(await db.select().from(orderItem)).toHaveLength(1);
+    expect(await db.select().from(orderMaterial)).toHaveLength(1);
+
+    expect((await callTool(token, "delete_order", { orderId, confirm: true })).body)
+      .toMatchObject({ result: { structuredContent: { orderId } } });
+    for (const table of [order, orderItem, orderMaterial]) expect(await db.select().from(table)).toEqual([]);
+    expect(await db.select().from(recipe)).toHaveLength(1);
+    expect(await db.select().from(material)).toHaveLength(1);
+    expect(await db.select().from(mcpOrderRequest)).toMatchObject([{ orderId, requestId: input.requestId }]);
+    expect((await callTool(token, "create_order", input)).body)
+      .toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("was deleted") }] } });
+  });
+
+  it("rejects foreign order, recipe, and material IDs without changing owned rows", async () => {
+    const { db, connect, callTool, signUp, owner } = await setup();
+    const other = await signUp("other@example.test");
+    const { access_token: token } = await connect(owner);
+    await db.insert(order).values([{ id: "mine", userId: owner.id }, { id: "theirs", userId: other.id }]);
+    await db.insert(recipe).values({ id: "foreign-recipe", userId: other.id, title: "Private" });
+    await db.insert(material).values({
+      id: "foreign-material", userId: other.id, name: "Boxes", category: "Boxes & containers",
+      usageUnit: "each", packageQuantity: 10, packagePriceCents: 200,
+    });
+    const before = await db.select().from(order);
+    const missing = { result: { isError: true, content: [{ text: "Order not found." }] } };
+    for (const orderId of ["theirs", "unknown"]) {
+      expect((await callTool(token, "edit_order", { orderId, notes: "Changed", materials: [] })).body).toMatchObject(missing);
+      expect((await callTool(token, "delete_order", { orderId, confirm: true })).body).toMatchObject(missing);
+    }
+    for (const patch of [
+      { items: [{ recipeId: "foreign-recipe", batches: 1 }], notes: "Changed" },
+      { materials: [{ materialId: "foreign-material", quantity: 1 }], notes: "Changed" },
+      { items: [] }, { status: "CANCELLED" }, { dueDate: "2026-02-30" }, { totalCostCents: null }, {},
+    ]) {
+      expect((await callTool(token, "edit_order", { orderId: "mine", ...patch })).body)
+        .toMatchObject({ result: { isError: true } });
+    }
+    expect(await db.select().from(order)).toEqual(before);
+    expect(await db.select().from(orderItem)).toEqual([]);
+    expect(await db.select().from(orderMaterial)).toEqual([]);
+    // Orders created before name was required are still editable.
+    expect((await callTool(token, "edit_order", { orderId: "mine", notes: "Legacy order" })).body)
+      .toMatchObject({ result: { structuredContent: { orderId: "mine" } } });
+    expect(await db.select().from(order).where(eq(order.id, "mine"))).toMatchObject([{ name: null, notes: "Legacy order" }]);
   });
 
   it("uses catalog material IDs in orders and snapshots prices at order creation", async () => {

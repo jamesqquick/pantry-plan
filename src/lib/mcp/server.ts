@@ -60,6 +60,8 @@ import {
 } from "./create-weekly-meal-plan";
 import {
   createOrderToolSchema,
+  deleteOrderToolSchema,
+  editOrderToolSchema,
   getOrderToolSchema,
   listOrdersToolSchema,
   orderDetailsOutputSchema,
@@ -69,7 +71,7 @@ import {
   updateOrderStatusToolSchema,
 } from "@/features/mcp/order-tools.schemas";
 import { OrderError } from "@/features/orders/orders.errors";
-import { createOrder, updateOrderStatus } from "@/features/orders/orders.server";
+import { createOrder, deleteOrder, updateOrder, updateOrderStatus } from "@/features/orders/orders.server";
 import { getOrder, listOrders, orderLink } from "./read-orders";
 import {
   createMaterialToolSchema,
@@ -705,6 +707,36 @@ export function createServer(
     ({ orderId, status }) => runOrderTool("orders:write", "Could not update the order status.", async () => {
       const saved = await updateOrderStatus(db, userId, { id: orderId, status });
       return { ...orderLink(saved.id, origin), status: saved.status };
+    }),
+  );
+
+  server.registerTool(
+    "edit_order",
+    toolConfig("edit_order", "orders:write", {
+      title: "Edit customer order",
+      description: "Edit one saved order by ID. Omit fields to keep them; pass null to clear optional text, dates or times. A supplied recipe or material list replaces that list. Delivery addresses are only saved for delivery orders and are cleared when switching to pickup. Use update_order_status for status changes.",
+      inputSchema: editOrderToolSchema,
+      outputSchema: orderLinkOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    }),
+    ({ orderId, ...patch }) => runOrderTool("orders:write", "Could not edit the order.", async () => {
+      const { id } = await updateOrder(db, userId, { ...patch, id: orderId });
+      return orderLink(id, origin);
+    }),
+  );
+
+  server.registerTool(
+    "delete_order",
+    toolConfig("delete_order", "orders:write", {
+      title: "Delete customer order",
+      description: "Permanently delete one saved order by ID and remove its recipe and material lines. Ask the user to explicitly confirm the specific order before calling. To cancel an order and keep it in the account, use update_order_status.",
+      inputSchema: deleteOrderToolSchema,
+      outputSchema: getOrderToolSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    ({ orderId }) => runOrderTool("orders:write", "Could not delete the order.", async () => {
+      const { id } = await deleteOrder(db, userId, orderId);
+      return { orderId: id };
     }),
   );
 

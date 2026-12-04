@@ -1,22 +1,19 @@
 import { ActionError, defineAction } from "astro:actions";
-import { and, eq } from "drizzle-orm";
 import {
   orderCreateSchema,
   orderUpdateSchema,
   orderStatusUpdateSchema,
   orderIdSchema,
 } from "@/features/orders/orders.schemas";
-import { order, orderItem } from "@/db";
 import { OrderError } from "@/features/orders/orders.errors";
 import {
   createOrder,
-  ensureAllRecipesOwned,
-  orderItemInserts,
+  deleteOrder,
+  updateOrder,
   updateOrderStatus,
 } from "@/features/orders/orders.server";
 import { getDb, requireUser } from "./_shared";
 import { withSafeActionError } from "./action-error";
-import { orderMaterialStatements } from "@/features/materials/order-materials.server";
 
 async function withOrderActionError<T>(action: () => Promise<T>) {
   try {
@@ -53,56 +50,7 @@ export const orders = {
         "Couldn't save the order. Check your connection and try again.",
         () => withOrderActionError(async () => {
           const user = requireUser(ctx);
-          const db = getDb();
-
-          const existing = await db
-            .select({ id: order.id })
-            .from(order)
-            .where(and(eq(order.id, input.id), eq(order.userId, user.id)))
-            .limit(1);
-          if (existing.length === 0) {
-            throw new ActionError({
-              code: "NOT_FOUND",
-              message: "Order not found.",
-            });
-          }
-
-          await ensureAllRecipesOwned(
-            db,
-            user.id,
-            input.items.map((i) => i.recipeId)
-          );
-
-          const patch: Partial<typeof order.$inferInsert> = {
-            name: input.name,
-            notes: input.notes?.trim() || null,
-          };
-          if (input.totalCostCents !== undefined) {
-            patch.totalCostCents = input.totalCostCents;
-          }
-          if (input.customerName !== undefined) patch.customerName = input.customerName;
-          if (input.customerContact !== undefined) patch.customerContact = input.customerContact;
-          if (input.dueDate !== undefined) patch.dueDate = input.dueDate;
-          if (input.dueTime !== undefined) patch.dueTime = input.dueTime;
-          if (input.fulfillmentMethod !== undefined) {
-            patch.fulfillmentMethod = input.fulfillmentMethod;
-          }
-          if (input.deliveryAddress !== undefined) {
-            patch.deliveryAddress = input.deliveryAddress;
-          }
-          if (input.status !== undefined) patch.status = input.status;
-
-          const materialWrites = input.materials === undefined ? []
-            : await orderMaterialStatements(db, user.id, input.id, input.materials);
-
-          await db.batch([
-            db.update(order).set(patch).where(eq(order.id, input.id)),
-            db.delete(orderItem).where(eq(orderItem.orderId, input.id)),
-            ...orderItemInserts(db, input.id, input.items),
-            ...materialWrites,
-          ]);
-
-          return { id: input.id };
+          return updateOrder(getDb(), user.id, { ...input, notes: input.notes ?? null });
         }),
       ),
   }),
@@ -120,24 +68,9 @@ export const orders = {
   delete: defineAction({
     accept: "form",
     input: orderIdSchema,
-    handler: async (input, ctx) => {
+    handler: (input, ctx) => withOrderActionError(async () => {
       const user = requireUser(ctx);
-      const db = getDb();
-
-      const existing = await db
-        .select({ id: order.id })
-        .from(order)
-        .where(and(eq(order.id, input.id), eq(order.userId, user.id)))
-        .limit(1);
-      if (existing.length === 0) {
-        throw new ActionError({
-          code: "NOT_FOUND",
-          message: "Order not found.",
-        });
-      }
-
-      await db.delete(order).where(eq(order.id, input.id));
-      return { id: input.id };
-    },
+      return deleteOrder(getDb(), user.id, input.id);
+    }),
   }),
 };

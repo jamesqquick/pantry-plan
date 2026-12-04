@@ -6,6 +6,7 @@ import {
   orderDateSchema,
   orderStatusSchema,
   orderTimeSchema,
+  orderUpdateSchema,
 } from "@/features/orders/orders.schemas";
 
 const orderId = z.string().trim().min(1).max(100);
@@ -29,6 +30,21 @@ export const createOrderToolSchema = orderCreateSchema.omit({ status: true }).ex
 }).strict();
 
 export const updateOrderStatusToolSchema = getOrderToolSchema.extend({ status: orderStatusSchema });
+
+export const editOrderToolSchema = orderUpdateSchema.omit({ id: true, status: true }).partial().extend({
+  orderId,
+  notes: orderUpdateSchema.shape.notes.nullable(),
+  dueDate: createOrderToolSchema.shape.dueDate,
+  dueTime: createOrderToolSchema.shape.dueTime,
+  items: orderUpdateSchema.shape.items.optional().describe("Replace all recipe batches. Omit to keep them."),
+  materials: orderUpdateSchema.shape.materials.describe("Replace all materials. Pass [] to remove them or omit to keep them."),
+}).strict().refine(({ orderId: _orderId, ...patch }) => Object.values(patch).some((value) => value !== undefined), {
+  message: "Supply at least one field to edit.",
+});
+
+export const deleteOrderToolSchema = getOrderToolSchema.extend({
+  confirm: z.literal(true).describe("Set only after the user explicitly confirms deletion of this order."),
+});
 
 export const orderLinkOutputSchema = z.strictObject({ orderId, orderUrl: z.url() });
 
