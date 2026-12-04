@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ORDER_FULFILLMENT_METHODS } from "@/db/schema/enums";
+import { COST_BASIS_UNITS, INGREDIENT_UNITS, ORDER_FULFILLMENT_METHODS } from "@/db/schema/enums";
 import { MATERIAL_UNITS } from "@/features/materials/materials";
 import {
   orderCreateSchema,
@@ -47,6 +47,57 @@ export const deleteOrderToolSchema = getOrderToolSchema.extend({
 });
 
 export const orderLinkOutputSchema = z.strictObject({ orderId, orderUrl: z.url() });
+
+const groceryLineIssueSchema = z.strictObject({
+  recipeId: z.string(),
+  recipeTitle: z.string(),
+  displayText: z.string(),
+  quantity: z.number().nullable().describe("Quantity per recipe batch."),
+  unit: z.enum(INGREDIENT_UNITS).nullable(),
+  batches: z.number(),
+});
+
+const estimatedCents = z.number().int();
+
+export const orderGroceryOutputSchema = orderLinkOutputSchema.extend({
+  customerTotalCents: z.number().int().describe("Amount charged to the customer."),
+  ingredients: z.array(z.strictObject({
+    groupKey: z.string(),
+    ingredientId: z.string(),
+    name: z.string(),
+    quantity: z.number().describe("Unrounded consolidated quantity in the given unit."),
+    unit: z.enum(["G", "CUP", "COUNT"]),
+    displayQuantity: z.string().describe("Quantity and unit as shown in the web app."),
+    displayWarning: z.string().nullable(),
+    estimatedCostCents: estimatedCents.nullable(),
+  })),
+  issues: z.strictObject({
+    unavailableRecipeCount: z.number().int().nonnegative(),
+    costOutOfRange: z.array(z.enum(["ingredients", "packaging", "total"])),
+    unmapped: z.array(groceryLineIssueSchema),
+    missingQuantityOrUnit: z.array(groceryLineIssueSchema),
+    cannotConvert: z.array(groceryLineIssueSchema.extend({
+      kind: z.enum(["missing-conversion", "cannot-combine", "missing-ingredient"]),
+      ingredientId: z.string().nullable(),
+      ingredientName: z.string().optional(),
+      groupKey: z.string().optional(),
+      basisUnit: z.enum(COST_BASIS_UNITS).optional(),
+      reason: z.string(),
+    })),
+    missingCost: z.array(z.strictObject({
+      groupKey: z.string(),
+      ingredientId: z.string(),
+      name: z.string(),
+      reason: z.enum(["missing-price", "missing-purchase-details", "missing-conversion"]),
+    })),
+  }),
+  costs: z.strictObject({
+    ingredientSubtotalCents: estimatedCents.nullable().describe("Sum of priced ingredient groups, or null when unavailable or outside the safe cent range."),
+    packagingSubtotalCents: estimatedCents.nullable().describe("Cost at saved packaging and supply prices, or null when outside the safe cent range."),
+    knownTotalCostCents: estimatedCents.nullable().describe("Total of known ingredient and packaging costs; may be partial."),
+    estimatedTotalCostCents: estimatedCents.nullable().describe("Combined cost estimate, or null if any costs are unavailable."),
+  }),
+});
 
 export const orderStatusOutputSchema = orderLinkOutputSchema.extend({ status: orderStatusSchema });
 

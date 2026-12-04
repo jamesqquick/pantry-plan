@@ -15,7 +15,7 @@
       "interface": {
         "displayName": "Quick Pantry",
         "shortDescription": "Recipes, meal plans, and customer orders",
-        "longDescription": "Search and read saved recipes, create or edit recipes and their tags, import recipes from a URL, and plan meals with saved recipes. List and read customer orders, save drafts, edit order details, update status, and delete a specific order after confirmation. Sign in to Quick Pantry to approve access to your own account.",
+        "longDescription": "Search and read saved recipes, create or edit recipes and their tags, import recipes from a URL, and plan meals with saved recipes. List and read customer orders, check order grocery lists and cost estimates, save drafts, edit order details, update status, and delete a specific order after confirmation. Sign in to Quick Pantry to approve access to your own account.",
         "developerName": "James Quick",
         "category": "Productivity",
         "capabilities": [
@@ -108,7 +108,7 @@
         "commerce_description": "The plugin manages recipes, meal plans, and customer order records. It does not purchase groceries or process payments."
       },
       "publication": {
-        "release_notes": "Adds tools to edit saved customer orders and delete a specific order after confirmation."
+        "release_notes": "Adds grocery lists and estimated ingredient and packaging costs for saved customer orders."
       }
     }
   }

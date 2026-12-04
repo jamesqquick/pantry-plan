@@ -234,7 +234,7 @@ function issueForSource(params: {
 }
 
 export function buildGroceryList(params: {
-  orderItems: OrderItemInput[];
+  orderItems: readonly OrderItemInput[];
   recipes: RecipeInput[];
 }): GroceryListResult {
   const { orderItems, recipes } = params;
@@ -282,7 +282,7 @@ export function buildGroceryList(params: {
           kind: "missing-ingredient",
           recipeId: recipe.id,
           recipeTitle: recipe.title,
-          ingredientId: ri.ingredientId,
+          ingredientId: null,
           displayText: ri.displayText,
           quantity: ri.quantity,
           unit: ri.unit,

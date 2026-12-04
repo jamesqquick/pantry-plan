@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { material, mcpOrderRequest, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, order, orderItem, orderMaterial, plannedMeal, recipe, recipeSearchIndex, recipeTag, session, tag, user, verification } from "@/db";
+import { ingredient, material, mcpOrderRequest, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, order, orderItem, orderMaterial, plannedMeal, recipe, recipeIngredient, recipeSearchIndex, recipeTag, session, tag, user, verification } from "@/db";
+import { orderGroceryItems } from "@/features/orders/order-grocery.server";
 import { createTestDb } from "@/test/d1";
 import { createAuth } from "./auth";
 import { CHATGPT_CLIENT_ID, getOAuthUrls, OAUTH_SCOPES } from "./oauth";
@@ -383,6 +384,7 @@ describe("Quick Pantry OAuth", () => {
       ["create_weekly_meal_plan", "meal-plans:write", false, true, true, false],
       ["list_orders", "orders:read", true, false, true, false],
       ["get_order", "orders:read", true, false, true, false],
+      ["get_order_grocery_list", "orders:read", true, false, true, false],
       ["create_order", "orders:write", false, false, true, false],
       ["update_order_status", "orders:write", false, true, true, false],
       ["edit_order", "orders:write", false, true, false, false],
@@ -448,6 +450,7 @@ describe("Quick Pantry OAuth", () => {
       ["create_weekly_meal_plan", "meal-plans:write", { weekStart: "2026-09-06", meals: [] }],
       ["list_orders", "orders:read", {}],
       ["get_order", "orders:read", { orderId: "example" }],
+      ["get_order_grocery_list", "orders:read", { orderId: "example" }],
       ["create_order", "orders:write", { requestId: crypto.randomUUID(), name: "Denied", items: [{ recipeId: saved.recipeId, batches: 1 }] }],
       ["update_order_status", "orders:write", { orderId: "example", status: "READY" }],
       ["edit_order", "orders:write", { orderId: "example", name: "Denied" }],
@@ -515,6 +518,148 @@ describe("Quick Pantry OAuth", () => {
     expect((await callTool(token, "create_order", pickup)).body)
       .toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
     expect(await db.select().from(order)).toMatchObject([{ fulfillmentMethod: "PICKUP", deliveryAddress: null }]);
+  });
+
+  it("consolidates scaled, linked ingredients and estimates packaging at saved order prices", async () => {
+    const { db, connect, callTool, origin, owner } = await setup();
+    const { access_token: token } = await connect(owner, "orders:read");
+    await db.insert(order).values({
+      id: "order", userId: owner.id, totalCostCents: 3000, customerContact: "private@example.test",
+    });
+    await db.insert(recipe).values([
+      { id: "cookies", userId: owner.id, title: "Cookies" },
+      { id: "cake", userId: owner.id, title: "Cake" },
+    ]);
+    await db.insert(orderItem).values([
+      { orderId: "order", recipeId: "cookies", batches: 2 },
+      { orderId: "order", recipeId: "cake", batches: 0.5 },
+    ]);
+    await db.insert(ingredient).values({
+      id: "flour", name: "Flour", normalizedName: "flour",
+      costBasisUnit: "G", gramsPerCup: 120, estimatedCentsPerBasisUnit: 0.2,
+    });
+    await db.insert(recipeIngredient).values([
+      { recipeId: "cookies", ingredientId: "flour", quantity: 100, unit: "G", displayText: "plain flour", sortOrder: 0 },
+      { recipeId: "cake", ingredientId: "flour", quantity: 1, unit: "CUP", displayText: "all-purpose flour", sortOrder: 0 },
+    ]);
+    await db.insert(material).values([
+      { id: "box", userId: owner.id, name: "Box", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 100 },
+      { id: "bag", userId: owner.id, name: "Bag", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 200 },
+    ]);
+    await db.insert(orderMaterial).values([
+      { orderId: "order", materialId: "box", name: "Box", usageUnit: "each", quantity: 1, unitCostCents: 1.25 },
+      { orderId: "order", materialId: "bag", name: "Bag", usageUnit: "each", quantity: 1, unitCostCents: 1.25 },
+    ]);
+
+    const getGroceryList = () => callTool(token, "get_order_grocery_list", { orderId: "order" });
+    const { body } = await getGroceryList();
+    expect(body).toMatchObject({ result: { structuredContent: {
+      orderId: "order", orderUrl: `${origin}/orders/order`, customerTotalCents: 3000,
+      ingredients: [{
+        groupKey: "flour:G", ingredientId: "flour", name: "Flour", quantity: 260, unit: "G",
+        displayQuantity: "260 g", displayWarning: null, estimatedCostCents: 52,
+      }],
+      issues: { unavailableRecipeCount: 0, costOutOfRange: [], unmapped: [], missingQuantityOrUnit: [], cannotConvert: [], missingCost: [] },
+      costs: { ingredientSubtotalCents: 52, packagingSubtotalCents: 2, knownTotalCostCents: 54, estimatedTotalCostCents: 54 },
+    } } });
+    expect(JSON.stringify(body)).not.toContain("private@example.test");
+
+    const highUnitCost = 100_000_000 / 0.02;
+    await db.update(orderMaterial).set({ unitCostCents: highUnitCost, quantity: 1_000_000 });
+    expect((await getGroceryList()).body).toMatchObject({ result: { structuredContent: {
+      ingredients: [{ ingredientId: "flour", quantity: 260, estimatedCostCents: 52 }],
+      issues: { costOutOfRange: ["packaging"] },
+      costs: { ingredientSubtotalCents: 52, packagingSubtotalCents: null, knownTotalCostCents: null, estimatedTotalCostCents: null },
+    } } });
+  });
+
+  it("reports missing prices, unresolved lines, and conversion warnings without claiming a full estimate", async () => {
+    const { db, connect, callTool, owner } = await setup();
+    const { access_token: token } = await connect(owner, "orders:read");
+    await db.insert(order).values({ id: "order", userId: owner.id });
+    await db.insert(recipe).values({ id: "cake", userId: owner.id, title: "Cake" });
+    await db.insert(orderItem).values({ orderId: "order", recipeId: "cake", batches: 2 });
+    await db.insert(ingredient).values([
+      { id: "sugar", userId: owner.id, name: "Sugar", normalizedName: "sugar", costBasisUnit: "G" },
+      { id: "flour", userId: owner.id, name: "Flour", normalizedName: "flour", costBasisUnit: "G",
+        preferredDisplayUnit: "GRAM", estimatedCentsPerBasisUnit: 1 },
+    ]);
+    await db.insert(recipeIngredient).values([
+      { recipeId: "cake", ingredientId: "sugar", quantity: 20, unit: "G", displayText: "sugar", sortOrder: 0 },
+      { recipeId: "cake", ingredientId: "flour", quantity: 0.5, unit: "CUP", displayText: "flour", sortOrder: 1 },
+      { recipeId: "cake", quantity: 1, unit: "TSP", displayText: "vanilla", sortOrder: 2 },
+    ]);
+
+    const getGroceryList = () => callTool(token, "get_order_grocery_list", { orderId: "order" });
+    expect((await getGroceryList()).body).toMatchObject({ result: { structuredContent: {
+      ingredients: [
+        { ingredientId: "flour", quantity: 1, unit: "CUP", displayWarning: expect.stringContaining("showing"), estimatedCostCents: null },
+        { ingredientId: "sugar", quantity: 40, unit: "G", estimatedCostCents: null },
+      ],
+      issues: {
+        unmapped: [{ recipeId: "cake", displayText: "vanilla", quantity: 1, unit: "TSP", batches: 2 }],
+        cannotConvert: [{ kind: "missing-conversion", recipeId: "cake", ingredientId: "flour", reason: expect.any(String) }],
+        missingCost: [
+          { ingredientId: "sugar", reason: "missing-price" },
+          { ingredientId: "flour", reason: "missing-conversion" },
+        ],
+      },
+      costs: { ingredientSubtotalCents: null, packagingSubtotalCents: 0, knownTotalCostCents: null, estimatedTotalCostCents: null },
+    } } });
+
+    await db.update(ingredient).set({ estimatedCentsPerBasisUnit: 0 }).where(eq(ingredient.id, "sugar"));
+    expect((await getGroceryList()).body).toMatchObject({ result: { structuredContent: { costs: {
+      ingredientSubtotalCents: 0, packagingSubtotalCents: 0, knownTotalCostCents: 0, estimatedTotalCostCents: null,
+    } } } });
+
+    await db.insert(material).values({
+      id: "box", userId: owner.id, name: "Box", category: "Boxes & containers",
+      usageUnit: "each", packageQuantity: 1, packagePriceCents: 125,
+    });
+    await db.insert(orderMaterial).values({
+      orderId: "order", materialId: "box", name: "Box", usageUnit: "each", quantity: 1, unitCostCents: 125,
+    });
+    expect((await getGroceryList()).body).toMatchObject({ result: { structuredContent: { costs: {
+      ingredientSubtotalCents: 0, packagingSubtotalCents: 125, knownTotalCostCents: 125, estimatedTotalCostCents: null,
+    } } } });
+  });
+
+  it("keeps order grocery lists and linked catalog data account-scoped", async () => {
+    const { db, connect, callTool, signUp, owner } = await setup();
+    const other = await signUp("other@example.test");
+    const { access_token: token } = await connect(owner, "orders:read");
+    await db.insert(order).values([{ id: "mine", userId: owner.id }, { id: "theirs", userId: other.id }]);
+    await db.insert(recipe).values([
+      { id: "cake", userId: owner.id, title: "Cake" },
+      { id: "private-recipe", userId: other.id, title: "Private recipe" },
+    ]);
+    await db.insert(ingredient).values({
+      id: "private-ingredient", userId: other.id, name: "Private ingredient",
+      normalizedName: "private ingredient", costBasisUnit: "G", estimatedCentsPerBasisUnit: 100,
+    });
+    await db.insert(recipeIngredient).values({
+      recipeId: "cake", ingredientId: "private-ingredient", quantity: 10, unit: "G", displayText: "flour", sortOrder: 0,
+    });
+    await db.insert(orderItem).values([
+      { orderId: "mine", recipeId: "cake", batches: 1 },
+      { orderId: "mine", recipeId: "private-recipe", batches: 1 },
+      { orderId: "theirs", recipeId: "private-recipe", batches: 1 },
+    ]);
+    expect(await orderGroceryItems(db, owner.id, "mine")).toEqual([
+      { recipeId: "private-recipe", recipeTitle: null, batches: 1 },
+      { recipeId: "cake", recipeTitle: "Cake", batches: 1 },
+    ]);
+    for (const orderId of ["theirs", "absent"]) {
+      expect((await callTool(token, "get_order_grocery_list", { orderId })).body)
+        .toMatchObject({ result: { isError: true, content: [{ text: "Order not found." }] } });
+    }
+    const { body } = await callTool(token, "get_order_grocery_list", { orderId: "mine" });
+    expect(body).toMatchObject({ result: { structuredContent: {
+      ingredients: [],
+      issues: { unavailableRecipeCount: 1, cannotConvert: [{ kind: "missing-ingredient", ingredientId: null }] },
+      costs: { ingredientSubtotalCents: null, estimatedTotalCostCents: null, knownTotalCostCents: null },
+    } } });
+    expect(JSON.stringify(body)).not.toMatch(/private[- ](?:recipe|ingredient)/i);
   });
 
   it("patches an order without changing omitted fields, and preserves material price snapshots on list edits", async () => {

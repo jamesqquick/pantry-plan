@@ -7,6 +7,16 @@ import { formatQuantity } from "@/lib/quantity/quantity";
 import type { CostBasisUnit, IngredientDisplayUnit, PurchaseUnit } from "@/db/schema/enums";
 import { DISPLAY_UNIT_LABELS, UNIT_LABELS } from "@/lib/ingredients/units";
 import { convertToBasis } from "./canonical";
+import type { GroceryListResult } from "./aggregate";
+import { costBasisToCanonicalDisplay, costBasisToCanonicalQuantity } from "./cost-basis-units";
+
+export function groceryRowDisplay(row: GroceryListResult["totals"][number]): DisplayResult {
+  return toDisplayUnits({
+    canonicalQty: costBasisToCanonicalQuantity(row.totalBasisQty, row.basisUnit),
+    canonicalUnit: costBasisToCanonicalDisplay(row.basisUnit),
+    ingredient: { ...row, preferredDisplayUnit: row.preferredDisplayUnit ?? "AUTO" },
+  });
+}
 
 export type CanonicalUnit = "GRAM" | "CUP" | "EACH";
 export type DisplayPreference = IngredientDisplayUnit;

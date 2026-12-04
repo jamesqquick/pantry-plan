@@ -51,7 +51,7 @@ does not validate the complete OpenAI package.
 | `recipes:read` | `search_recipes`, `search_ingredients`, `get_recipe`, `get_ingredient` |
 | `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe`, `create_ingredient`, `edit_ingredient`, `delete_ingredient` |
 | `meal-plans:write` | `create_weekly_meal_plan` |
-| `orders:read` | `list_orders`, `get_order`, `list_materials`, `get_material` |
+| `orders:read` | `list_orders`, `get_order`, `get_order_grocery_list`, `list_materials`, `get_material` |
 | `orders:write` | `create_order`, `edit_order`, `delete_order`, `update_order_status`, `create_material`, `edit_material` |
 | `offline_access` | Allows refresh tokens for the user's OAuth grant. |
 
@@ -76,7 +76,9 @@ Order summaries omit customer contact and delivery details. The detail tool
 returns those fields when saved. Order creation saves a draft. The plugin can
 edit saved orders and permanently delete a specific order after confirmation.
 Use a status update to cancel an order and keep it on record. The plugin cannot
-delete recipes, manage grocery lists, or make purchases.
+delete recipes or make purchases. Saved order grocery lists and estimated costs
+are available with `get_order_grocery_list`. The tool reports missing prices and
+keeps estimated costs separate from what the customer was charged.
 
 ## Hosted OAuth setup
 
