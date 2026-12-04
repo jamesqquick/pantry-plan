@@ -385,6 +385,10 @@ describe("Quick Pantry OAuth", () => {
       ["get_order", "orders:read", true, false, true, false],
       ["create_order", "orders:write", false, false, true, false],
       ["update_order_status", "orders:write", false, true, true, false],
+      ["list_materials", "orders:read", true, false, true, false],
+      ["get_material", "orders:read", true, false, true, false],
+      ["create_material", "orders:write", false, false, false, false],
+      ["edit_material", "orders:write", false, true, false, false],
     ] as const;
     expect(body).toMatchObject({ result: { tools: expected.map(([name, scope, readOnlyHint, destructiveHint, idempotentHint, openWorldHint]) => ({
       name,
@@ -407,6 +411,17 @@ describe("Quick Pantry OAuth", () => {
     }
     expect(editInput).toMatchObject({ required: ["id"] });
     expect(editInput).not.toHaveProperty("properties.baseIngredientId");
+    const listMaterialsInput = tools.find(({ name }) => name === "list_materials")?.inputSchema;
+    expect(listMaterialsInput).toMatchObject({ properties: {
+      limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+      offset: { type: "integer", minimum: 0, default: 0 },
+    } });
+    const createMaterialInput = tools.find(({ name }) => name === "create_material")?.inputSchema;
+    expect(createMaterialInput).toMatchObject({ properties: {
+      packageQuantity: { type: "number", exclusiveMinimum: 0, description: expect.stringContaining("unit price") },
+      packagePriceCents: { type: "integer", minimum: 0 },
+      productUrl: { description: expect.stringContaining("http:// or https://") },
+    } });
   });
 
   it("guards every tool before reading, fetching, or changing data without its scope", async () => {
@@ -433,6 +448,10 @@ describe("Quick Pantry OAuth", () => {
       ["get_order", "orders:read", { orderId: "example" }],
       ["create_order", "orders:write", { requestId: crypto.randomUUID(), name: "Denied", items: [{ recipeId: saved.recipeId, batches: 1 }] }],
       ["update_order_status", "orders:write", { orderId: "example", status: "READY" }],
+      ["list_materials", "orders:read", {}],
+      ["get_material", "orders:read", { id: "example" }],
+      ["create_material", "orders:write", { name: "Box", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 100 }],
+      ["edit_material", "orders:write", { id: "example", name: "Box", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 100 }],
     ] as const;
     for (const [name, scope, input] of calls) {
       const { response, body } = await mcp(tokens.access_token, "tools/call", { name, arguments: input });
@@ -492,6 +511,98 @@ describe("Quick Pantry OAuth", () => {
     expect((await callTool(token, "create_order", pickup)).body)
       .toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
     expect(await db.select().from(order)).toMatchObject([{ fulfillmentMethod: "PICKUP", deliveryAddress: null }]);
+  });
+
+  it("uses catalog material IDs in orders and snapshots prices at order creation", async () => {
+    const { db, connect, callTool, owner } = await setup();
+    const { access_token: token } = await connect(owner, "orders:read orders:write offline_access");
+    await db.insert(recipe).values({ id: "cookies", userId: owner.id, title: "Cookies" });
+    const entry = {
+      name: "Cookie boxes", category: "Boxes & containers", usageUnit: "each",
+      packageQuantity: 12, packagePriceCents: 250, supplier: "Packaging Co",
+    };
+    const created = await callTool(token, "create_material", entry);
+    expect(created.body).toMatchObject({ result: { structuredContent: { id: expect.any(String) } } });
+    const { id } = (created.body as { result: { structuredContent: { id: string } } }).result.structuredContent;
+    const found = await callTool(token, "list_materials", { query: " COOKIE " });
+    expect(found.body).toMatchObject({ result: { structuredContent: {
+      materials: [{ ...entry, id, unitCostCents: 250 / 12, notes: null, productUrl: null }], nextOffset: null,
+    } } });
+    expect(JSON.stringify(found.body)).not.toContain(owner.id);
+    const { materials: [selected] } = (found.body as {
+      result: { structuredContent: { materials: { id: string }[] } };
+    }).result.structuredContent;
+
+    const input = {
+      name: "Cookies", items: [{ recipeId: "cookies", batches: 1 }],
+      materials: [{ materialId: selected!.id, quantity: 2 }],
+    };
+    const first = await callTool(token, "create_order", { ...input, requestId: crypto.randomUUID() });
+    expect(first.body).toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
+    const { orderId } = (first.body as { result: { structuredContent: { orderId: string } } }).result.structuredContent;
+    const { supplier: _supplier, ...requiredFields } = entry;
+    expect((await callTool(token, "edit_material", { ...requiredFields, id, packagePriceCents: 480 })).body)
+      .toMatchObject({ result: { structuredContent: { id } } });
+    expect((await callTool(token, "get_material", { id })).body)
+      .toMatchObject({ result: { structuredContent: { id, unitCostCents: 40, supplier: null } } });
+    expect((await callTool(token, "get_order", { orderId })).body)
+      .toMatchObject({ result: { structuredContent: {
+        materials: [{ materialId: id, unitCostCents: 250 / 12, name: "Cookie boxes", usageUnit: "each" }],
+      } } });
+    const next = await callTool(token, "create_order", { ...input, requestId: crypto.randomUUID() });
+    expect(next.body).toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
+    const { orderId: nextOrderId } = (next.body as { result: { structuredContent: { orderId: string } } }).result.structuredContent;
+    expect((await callTool(token, "get_order", { orderId: nextOrderId })).body)
+      .toMatchObject({ result: { structuredContent: { materials: [{ materialId: id, unitCostCents: 40 }] } } });
+  });
+
+  it("paginates only owned materials, treats search literally, and rejects foreign IDs and invalid writes", async () => {
+    const { db, connect, signUp, callTool, owner } = await setup();
+    const other = await signUp("other@example.test");
+    const { access_token: token } = await connect(owner);
+    const entry = {
+      name: "100% Paper", category: "Wrapping & liners", usageUnit: "ft",
+      packageQuantity: 8, packagePriceCents: 250,
+    } as const;
+    await db.insert(material).values([
+      { ...entry, id: "paper-2", userId: owner.id },
+      { ...entry, id: "paper-1", userId: owner.id },
+      { ...entry, id: "foreign-paper", userId: other.id },
+      { ...entry, id: "other-own", name: "Plain paper", userId: owner.id },
+    ]);
+    for (const [offset, id, nextOffset] of [[0, "paper-1", 1], [1, "paper-2", null]] as const) {
+      expect((await callTool(token, "list_materials", { query: "%", limit: 1, offset })).body)
+        .toMatchObject({ result: { structuredContent: { materials: [{ id }], nextOffset } } });
+    }
+    const missing = { result: { isError: true, content: [{ text: "Material not found." }] } };
+    for (const id of ["foreign-paper", "absent"]) {
+      expect((await callTool(token, "get_material", { id })).body).toMatchObject(missing);
+      expect((await callTool(token, "edit_material", { ...entry, id, packagePriceCents: 99 })).body).toMatchObject(missing);
+    }
+    for (const invalid of [
+      { usageUnit: "cups" }, { packagePriceCents: 2.5 }, { packageQuantity: 1e-20 },
+      { productUrl: "ftp://example.test/item" }, { userId: other.id },
+    ]) {
+      expect((await callTool(token, "create_material", { ...entry, ...invalid })).body)
+        .toMatchObject({ result: { isError: true } });
+      expect((await callTool(token, "edit_material", { ...entry, id: "paper-1", ...invalid })).body)
+        .toMatchObject({ result: { isError: true } });
+    }
+    expect(await db.select().from(material)).toHaveLength(4);
+    for (const [id, userId] of [["foreign-paper", other.id], ["paper-1", owner.id]]) {
+      expect(await db.select().from(material).where(eq(material.id, id))).toMatchObject([{ ...entry, userId }]);
+    }
+    await db.insert(recipe).values({ id: "cookies", userId: owner.id, title: "Cookies" });
+    expect((await callTool(token, "create_order", {
+      name: "Cookies", requestId: crypto.randomUUID(), items: [{ recipeId: "cookies", batches: 1 }],
+      materials: [{ materialId: "foreign-paper", quantity: 1 }],
+    })).body).toMatchObject({ result: { isError: true } });
+    expect(await db.select().from(order)).toEqual([]);
+    const { access_token: readToken } = await connect(owner, "orders:read offline_access");
+    expect((await callTool(readToken, "get_material", { id: "paper-1" })).body)
+      .toMatchObject({ result: { structuredContent: { id: "paper-1" } } });
+    expect(challengedScopes((await callTool(readToken, "edit_material", { ...entry, id: "paper-1" })).body))
+      .toContain("orders:write");
   });
 
   it("paginates status-filtered summaries without contact details and isolates orders by owner", async () => {

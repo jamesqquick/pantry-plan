@@ -71,6 +71,15 @@ import {
 import { OrderError } from "@/features/orders/orders.errors";
 import { createOrder, updateOrderStatus } from "@/features/orders/orders.server";
 import { getOrder, listOrders, orderLink } from "./read-orders";
+import {
+  createMaterialToolSchema,
+  editMaterialToolSchema,
+  listMaterialsToolSchema,
+  materialIdToolSchema,
+  materialListOutputSchema,
+  materialOutputSchema,
+} from "@/features/mcp/material-tools.schemas";
+import { createMaterial, getMaterial, listMaterials, MaterialNotFoundError, updateMaterial } from "@/features/materials/materials.server";
 
 function toolError(message: string) {
   return {
@@ -628,7 +637,7 @@ export function createServer(
         structuredContent: result,
       };
     } catch (error) {
-      if (error instanceof OrderError) return toolError(error.message);
+      if (error instanceof OrderError || error instanceof MaterialNotFoundError) return toolError(error.message);
       // Database errors can include customer contact information in SQL parameters.
       console.error("Unexpected MCP order error:", errorMessage);
       return toolError(errorMessage);
@@ -669,7 +678,7 @@ export function createServer(
     "create_order",
     toolConfig("create_order", "orders:write", {
       title: "Create draft customer order",
-      description: "Save a draft customer order in Quick Pantry. Use search_recipes to resolve saved recipe IDs and supply batches (0.5 or a whole number from 1 to 10) for each. Enter the customer total in cents. Reuse the same requestId and inputs when retrying.",
+      description: "Save a draft customer order in Quick Pantry. Use search_recipes to resolve saved recipe IDs and supply batches (0.5 or a whole number from 1 to 10) for each. Use list_materials to find material IDs for packaging and supplies. Enter the customer total in cents. Reuse the same requestId and inputs when retrying.",
       inputSchema: createOrderToolSchema,
       outputSchema: orderLinkOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -696,6 +705,62 @@ export function createServer(
     ({ orderId, status }) => runOrderTool("orders:write", "Could not update the order status.", async () => {
       const saved = await updateOrderStatus(db, userId, { id: orderId, status });
       return { ...orderLink(saved.id, origin), status: saved.status };
+    }),
+  );
+
+  server.registerTool(
+    "list_materials",
+    toolConfig("list_materials", "orders:read", {
+      title: "List catalog materials",
+      description: "List your packaging and supply materials, optionally filtering by a literal name substring (case-insensitive for ASCII). Use the returned id as materialId in create_order. Pass nextOffset as offset with the same query and limit to get the next page.",
+      inputSchema: listMaterialsToolSchema,
+      outputSchema: materialListOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    (input) => runOrderTool("orders:read", "Could not list materials.",
+      () => listMaterials(db, userId, input)),
+  );
+
+  server.registerTool(
+    "get_material",
+    toolConfig("get_material", "orders:read", {
+      title: "Get catalog material",
+      description: "Get one of your packaging or supply materials by ID, with purchase price, amount, and usage unit.",
+      inputSchema: materialIdToolSchema,
+      outputSchema: materialOutputSchema,
+      annotations: orderReadAnnotations,
+    }),
+    ({ id }) => runOrderTool("orders:read", "Could not get the material.",
+      () => getMaterial(db, userId, id)),
+  );
+
+  server.registerTool(
+    "create_material",
+    toolConfig("create_material", "orders:write", {
+      title: "Create catalog material",
+      description: "Create packaging or supplies in your catalog. Enter packagePriceCents as integer cents and packageQuantity in the given usageUnit. Search the catalog first to avoid duplicates.",
+      inputSchema: createMaterialToolSchema,
+      outputSchema: materialIdToolSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }),
+    (input) => runOrderTool("orders:write", "Could not create the material.", async () => {
+      const { id } = await createMaterial(db, userId, input);
+      return { id };
+    }),
+  );
+
+  server.registerTool(
+    "edit_material",
+    toolConfig("edit_material", "orders:write", {
+      title: "Edit catalog material",
+      description: "Replace the editable details of one of your materials. Read it first and carry forward fields you want to keep. Omitted supplier, productUrl, and notes are cleared. Saved order snapshots are unaffected.",
+      inputSchema: editMaterialToolSchema,
+      outputSchema: materialIdToolSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    }),
+    (input) => runOrderTool("orders:write", "Could not edit the material.", async () => {
+      const { id } = await updateMaterial(db, userId, input);
+      return { id };
     }),
   );
 

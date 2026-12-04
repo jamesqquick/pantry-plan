@@ -156,6 +156,12 @@ reconnect to grant the order permissions.
   returns the order ID and link. Generate a UUID for `requestId` and reuse it
   with the same inputs if the request needs to be retried.
 - `update_order_status` sets the status of a saved order by ID.
+- `list_materials` optionally filters your packaging and supplies by name. Use
+  a result's `id` as `materialId` in `create_order`. `get_material` returns one
+  catalog entry and its price per usage unit.
+- `create_material` and `edit_material` take package prices in integer cents
+  and package quantities in the selected usage unit. Edits replace catalog
+  details; previous orders keep the material price saved with the order.
 
 Example structured ingredient:
 
