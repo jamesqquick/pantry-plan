@@ -1,13 +1,9 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { createId } from "@paralleldrive/cuid2";
+import { and, asc, eq, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { expenseCategory, type Db } from "@/db";
+import { expenseCategoryNameSchema, normalizeExpenseCategoryName } from "./expense-category-name";
 
-const categoryName = z.string().max(256)
-  .transform((name) => name.normalize("NFC").replace(/\s+/gu, " ").trim())
-  .pipe(z.string().max(80).regex(
-    /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}]/u,
-    "Enter a visible category name.",
-  ));
 const categoryId = z.string().min(1).max(100);
 const listOptions = z.object({ includeArchived: z.boolean().default(false) });
 
@@ -26,14 +22,48 @@ export function listExpenseCategories(db: Db, userId: string, options: z.input<t
   )).orderBy(asc(expenseCategory.normalizedName), asc(expenseCategory.id));
 }
 
+export function expenseCategoryPickerOption({ id, name, userId, archivedAt }: typeof expenseCategory.$inferSelect) {
+  return {
+    id, name,
+    badge: archivedAt ? "Archived" as const : userId ? "Yours" as const : "Default" as const,
+  };
+}
+
 async function availableName(db: Db, input: string) {
-  const name = categoryName.parse(input);
-  const normalizedName = name.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+  const name = expenseCategoryNameSchema.parse(input);
+  const normalizedName = normalizeExpenseCategoryName(name);
   const [existingDefault] = await db.select({ id: expenseCategory.id }).from(expenseCategory)
     .where(and(isNull(expenseCategory.userId), eq(expenseCategory.normalizedName, normalizedName)))
     .limit(1);
   if (existingDefault) throw new ExpenseCategoryError("name_taken");
   return { name, normalizedName };
+}
+
+export function stageExpenseCategory(db: Db, userId: string, name: string, guard?: SQL) {
+  const id = createId();
+  const normalizedName = normalizeExpenseCategoryName(name);
+  const matchingName = and(
+    eq(expenseCategory.normalizedName, normalizedName),
+    or(isNull(expenseCategory.userId), eq(expenseCategory.userId, userId)),
+  );
+  const matchingCategory = () => db.select({ id: expenseCategory.id }).from(expenseCategory);
+  const now = Date.now();
+  const values = db.select({
+    id: sql<string>`${id}`.as("id"),
+    userId: sql<string>`${userId}`.as("userId"),
+    name: sql<string>`${name}`.as("name"),
+    normalizedName: sql<string>`${normalizedName}`.as("normalizedName"),
+    archivedAt: sql`null`.as("archivedAt"),
+    createdAt: sql`${now}`.as("createdAt"),
+    updatedAt: sql`${now}`.as("updatedAt"),
+  }).from(sql`(SELECT 1)`).where(and(guard, notExists(matchingCategory().where(matchingName))));
+  const activeMatch = matchingCategory().where(and(matchingName, isNull(expenseCategory.archivedAt)))
+    .orderBy(asc(expenseCategory.userId)).limit(1);
+  // If the name belongs to an archived category, the fallback ID is rejected by the assignment trigger.
+  return {
+    insert: db.insert(expenseCategory).select(values),
+    categoryId: sql<string>`coalesce((${activeMatch.getSQL()}), ${id})`,
+  };
 }
 
 function ownedActiveCategory(userId: string, id: string) {

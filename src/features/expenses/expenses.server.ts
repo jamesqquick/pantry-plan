@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, getTableColumns, isNull, notInArray, or, sq
 import { expense, expenseCategory, expenseCreateRequest, expenseItem, type Db } from "@/db";
 import { chunkRows } from "@/db/chunked-insert";
 import { calculateExpenseTotals } from "./expense-totals";
+import { stageExpenseCategory } from "./expense-categories.server";
 import {
   expenseCreateSchema, expenseEditSchema, expenseGetSchema, expenseListSchema, expenseVersionSchema,
   type ExpenseEditableInput,
@@ -116,12 +117,16 @@ export async function createExpense(db: Db, userId: string, raw: unknown) {
   const requestHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const id = createId();
   const { header, lines } = expenseValues(input, input.status);
+  const category = input.newCategoryName ? stageExpenseCategory(db, userId, input.newCategoryName) : undefined;
   try {
     await db.batch([
       db.insert(expenseCreateRequest).values({ userId, requestId: input.requestId, requestHash, expenseId: id }),
       db.insert(expense).values({ ...header, id, userId, source: input.source }),
+      ...(category ? [category.insert] : []),
       ...chunkRows(lines, 15).map((chunk) =>
-        db.insert(expenseItem).values(chunk.map((line) => ({ ...line, expenseId: id })))),
+        db.insert(expenseItem).values(chunk.map((line) => ({
+          ...line, expenseId: id, categoryId: category?.categoryId ?? line.categoryId,
+        })))),
     ]);
     return { id };
   } catch (error) {
@@ -149,16 +154,18 @@ async function writeExpense(
   const version = and(owned, eq(expense.revision, current.revision));
   const headerChanged = exists(db.select({ id: expense.id }).from(expense)
     .where(and(owned, eq(expense.revision, header.revision))));
+  const category = input.newCategoryName ? stageExpenseCategory(db, userId, input.newCategoryName, headerChanged) : undefined;
   const child = and(eq(expenseItem.expenseId, current.id), headerChanged);
   const columns = getTableColumns(expenseItem);
   const now = new Date();
-  const lineWrites = lines.map(({ id, ...line }) => {
+  const lineWrites = lines.map(({ id, ...values }) => {
+    const line = { ...values, categoryId: category?.categoryId ?? values.categoryId };
     if (existingIds.has(id)) return db.update(expenseItem).set(line).where(and(child, eq(expenseItem.id, id)));
 
     const row = { ...line, id, expenseId: current.id, createdAt: now, updatedAt: now };
     // Drizzle inserts SELECT results in schema column order. Use its encoders for JSON, booleans and timestamps.
     const fields = (Object.keys(columns) as (keyof typeof columns)[])
-      .map((key) => sql.param(row[key], columns[key]));
+      .map((key) => key === "categoryId" && category ? category.categoryId : sql.param(row[key], columns[key]));
     return db.insert(expenseItem).select(sql`SELECT ${sql.join(fields, sql`, `)} WHERE ${headerChanged}`);
   });
 
@@ -166,6 +173,7 @@ async function writeExpense(
     // Child writes only run if this batch advanced the header to its unique revision.
     const [[changed]] = await db.batch([
       db.update(expense).set(header).where(version).returning({ id: expense.id, revision: expense.revision }),
+      ...(category ? [category.insert] : []),
       db.delete(expenseItem).where(and(child, keptIds.length ? notInArray(expenseItem.id, keptIds) : undefined)),
       ...lineWrites,
     ]);

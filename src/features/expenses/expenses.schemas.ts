@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { expenseCalculationDraftSchema } from "./expense-totals";
+import { expenseCategoryNameSchema } from "./expense-category-name";
 
 const id = z.string().trim().min(1).max(100);
 const optionalText = (max: number) => z.string().trim().min(1).max(max).nullish();
@@ -9,6 +10,7 @@ const editable = expenseCalculationDraftSchema.extend({
   merchant: optionalText(160),
   purchaseDate: z.iso.date().nullish(),
   notes: optionalText(4000),
+  newCategoryName: expenseCategoryNameSchema.optional(),
   lines: z.array(draftLine.extend({
     id: id.optional(),
     name: optionalText(160),
@@ -20,6 +22,12 @@ const editable = expenseCalculationDraftSchema.extend({
     return new Set(ids).size === ids.length;
   }, "An expense line cannot appear more than once."),
 });
+
+function canAssignNewCategory(input: z.output<typeof editable>) {
+  return input.newCategoryName === undefined || (input.lines.length === 1 && input.lines[0]?.categoryId == null);
+}
+
+const newCategoryError = { path: ["newCategoryName"], message: "Select one category for a single-item expense." };
 
 export const expenseGetSchema = z.object({ id }).strict();
 export const expenseVersionSchema = expenseGetSchema.extend({
@@ -40,9 +48,10 @@ export const expenseCreateSchema = editable.extend({
 ).refine(
   (input) => input.lines.every((line) => line.id === undefined),
   { path: ["lines"], message: "New expenses cannot include existing line IDs." },
-);
+).refine(canAssignNewCategory, newCategoryError);
 // Replace the complete editable line list. Round-trip reportedLineTotalMinor
 // as the lineTotalMinor input; the displayed lineTotalMinor may be calculated.
-export const expenseEditSchema = editable.extend(expenseVersionSchema.shape).strict();
+export const expenseEditSchema = editable.extend(expenseVersionSchema.shape).strict()
+  .refine(canAssignNewCategory, newCategoryError);
 
 export type ExpenseEditableInput = z.output<typeof editable>;
