@@ -10,7 +10,7 @@ import { DeleteExpenseButton } from "./DeleteExpenseButton";
 vi.mock("astro:actions", () => ({ actions: { expenses: { create: vi.fn(), edit: vi.fn(), delete: vi.fn() } } }));
 vi.mock("@/lib/navigate", () => ({ softNavigate: vi.fn() }));
 const save = vi.mocked(actions.expenses.create);
-const categories = [{ id: "default-ingredients", name: "Ingredients" }];
+const categories = [{ id: "default-ingredients", name: "Ingredients", badge: "Default" as const }];
 const saved = { data: { id: "expense-1" }, error: undefined };
 
 beforeEach(() => vi.resetAllMocks());
@@ -25,6 +25,63 @@ function fillPurchase() {
   fireEvent.change(screen.getByLabelText("Purchase date"), { target: { value: "2026-12-01" } });
   fireEvent.change(screen.getByLabelText("Total ($)"), { target: { value: "2445" } });
 }
+
+it("finds existing categories and stages a new category until the expense is saved", async () => {
+  const user = userEvent.setup();
+  save.mockResolvedValue(saved);
+  render(<ManualExpenseForm categories={categories} />);
+  fillPurchase();
+  const picker = screen.getByRole("combobox", { name: "Category" });
+  await user.type(picker, "ingredients");
+  const existing = await screen.findByRole("option", { name: /Ingredients.*Default/ });
+  expect(screen.queryByRole("option", { name: /^Create/ })).toBeNull();
+  await user.click(existing);
+  expect(picker).toHaveProperty("value", "Ingredients");
+
+  await user.type(picker, "Market fees");
+  await screen.findByRole("option", { name: "Create “Market fees”" });
+  await user.click(screen.getByRole("button", { name: "Save expense" }));
+  expect(screen.getByRole("alert").textContent).toContain("Choose a category");
+  expect(picker).toHaveProperty("value", "Market fees");
+  expect(save).not.toHaveBeenCalled();
+  await user.click(picker);
+  await screen.findByRole("option", { name: "Create “Market fees”" });
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(picker).toHaveProperty("value", "Market fees");
+  expect(screen.getByText("New")).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Save expense" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    newCategoryName: "Market fees",
+    lines: [expect.objectContaining({ categoryId: null })],
+  }));
+});
+
+it("reserves archived names and only lets the expense keep its original archived category", async () => {
+  const user = userEvent.setup();
+  save.mockResolvedValue(saved);
+  render(<ManualExpenseForm categories={[
+    ...categories,
+    { id: "old", name: "Old market fees", badge: "Archived" },
+    { id: "other-old", name: "Old permits", badge: "Archived" },
+  ]} initialExpense={{ categoryId: "old" }} />);
+  fillPurchase();
+  const picker = screen.getByRole("combobox", { name: "Category" });
+  await user.type(picker, "Old permits");
+  expect(await screen.findByText(/This category is archived/)).toBeTruthy();
+  expect(screen.queryByRole("option")).toBeNull();
+
+  await user.keyboard("{Escape}");
+  expect(picker).toHaveProperty("value", "Old market fees");
+  await user.click(picker);
+  await user.type(picker, "Old market fees");
+  await user.click(await screen.findByRole("option", { name: /Old market fees.*Archived/ }));
+  await user.click(screen.getByRole("button", { name: "Save expense" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    lines: [expect.objectContaining({ categoryId: "old" })],
+  }));
+});
 
 it("submits the entered total as one confirmed business line via the keyboard", async () => {
   const user = userEvent.setup();

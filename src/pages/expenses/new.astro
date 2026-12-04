@@ -5,7 +5,7 @@ import PageHeader from "@/components/ui/PageHeader.astro";
 import PageBackLink from "@/components/ui/PageBackLink.astro";
 import { ManualExpenseForm } from "@/components/expenses/ManualExpenseForm";
 import { createDb } from "@/db";
-import { listExpenseCategories } from "@/features/expenses/expense-categories.server";
+import { expenseCategoryPickerOption, listExpenseCategories } from "@/features/expenses/expense-categories.server";
 
 export const prerender = false;
 
@@ -13,8 +13,8 @@ const user = Astro.locals.user;
 if (!user) return Astro.redirect("/login?next=%2Fexpenses%2Fnew");
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
-const categories = (await listExpenseCategories(createDb(env.DB), user.id))
-  .map(({ id, name }) => ({ id, name }));
+const categories = (await listExpenseCategories(createDb(env.DB), user.id, { includeArchived: true }))
+  .map(expenseCategoryPickerOption);
 ---
 
 <AppLayout title="New expense | Quick Pantry">

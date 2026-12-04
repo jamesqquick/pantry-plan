@@ -3,11 +3,11 @@ import { actions } from "astro:actions";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { MobileFormActions, mobileFormActionButtonClass } from "@/components/ui/MobileFormActions";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { expenseCreateSchema } from "@/features/expenses/expenses.schemas";
 import { getSafeActionErrorMessage } from "@/lib/safe-action-error";
 import { softNavigate } from "@/lib/navigate";
+import { ExpenseCategoryPicker, type ExpenseCategoryOption, type ExpenseCategorySelection } from "./ExpenseCategoryPicker";
 
 type InitialExpense = {
   merchant?: string | null;
@@ -19,12 +19,11 @@ type InitialExpense = {
 };
 
 type ManualExpenseFormProps = {
-  categories: { id: string; name: string }[];
+  categories: ExpenseCategoryOption[];
   initialExpense?: InitialExpense;
   editing?: { id: string; revision: string; lineId: string };
 };
 
-const NO_CATEGORY = "uncategorized";
 const RETRY_ERROR = "Couldn't confirm the save. Check your connection and retry to avoid a duplicate.";
 
 function today() {
@@ -39,7 +38,10 @@ export function ManualExpenseForm({ categories, initialExpense = {}, editing }: 
   const [merchant, setMerchant] = useState(initialExpense.merchant ?? "");
   const [purchaseDate, setPurchaseDate] = useState(initialExpense.purchaseDate);
   const [itemName, setItemName] = useState(initialExpense.itemName ?? "");
-  const [categoryId, setCategoryId] = useState(initialExpense.categoryId ?? NO_CATEGORY);
+  const [category, setCategory] = useState<ExpenseCategorySelection>(
+    initialExpense.categoryId ? { id: initialExpense.categoryId } : null,
+  );
+  const [categoryQuery, setCategoryQuery] = useState("");
   const [notes, setNotes] = useState(initialExpense.notes ?? "");
   const [totalMinor, setTotalMinor] = useState(initialExpense.totalMinor ?? null);
   const totalDigits = String(totalMinor ?? 0).padStart(4, "0");
@@ -111,6 +113,7 @@ export function ManualExpenseForm({ categories, initialExpense = {}, editing }: 
       return showError("Enter a valid purchase date.");
     }
     if (totalMinor === null) return showError("Enter a total.");
+    if (categoryQuery.trim()) return showError("Choose a category from the search results or clear the search before saving.");
 
     requestId.current ??= crypto.randomUUID();
     const values = {
@@ -119,11 +122,12 @@ export function ManualExpenseForm({ categories, initialExpense = {}, editing }: 
       merchant,
       purchaseDate,
       notes: notes.trim() || null,
+      ...(category && "newName" in category ? { newCategoryName: category.newName } : {}),
       lines: [{
         lineTotalMinor: totalMinor,
         isBusiness: true,
         name: itemName,
-        categoryId: categoryId === NO_CATEGORY ? null : categoryId,
+        categoryId: category && "id" in category ? category.id : null,
       }],
     };
     const validation = expenseCreateSchema.safeParse({
@@ -205,16 +209,9 @@ export function ManualExpenseForm({ categories, initialExpense = {}, editing }: 
               />
             </div>
           </div>
-          <div className="space-y-1.5">
-            <label htmlFor={`${formId}-category`} className="text-sm font-medium">Category</label>
-            <Select value={categoryId} onValueChange={setCategoryId} disabled={submitting || needsRetry}>
-              <SelectTrigger id={`${formId}-category`} className="min-h-11"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_CATEGORY}>Uncategorized</SelectItem>
-                {categories.map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
+          <ExpenseCategoryPicker categories={categories} selection={category} originalId={initialExpense.categoryId}
+            onChange={setCategory} onQueryChange={setCategoryQuery}
+            disabled={submitting || needsRetry || saved} />
         </div>
         <div className="space-y-1.5">
           <label htmlFor={`${formId}-notes`} className="text-sm font-medium">Notes <span className="font-normal text-muted-foreground">(optional)</span></label>

@@ -8,6 +8,7 @@ import {
   listExpenseCategories,
   renameExpenseCategory,
 } from "./expense-categories.server";
+import { createExpense, editExpense, getExpense } from "./expenses.server";
 
 let test: ReturnType<typeof createTestDb>;
 
@@ -20,6 +21,66 @@ beforeEach(async () => {
 });
 
 afterEach(() => { test?.sqlite.close(); });
+
+const purchase = {
+  merchant: "Market",
+  purchaseDate: "2026-12-01",
+  currency: "USD",
+  sharedAdjustments: { taxMinor: 0, discountMinor: 0, feesMinor: 0 },
+  lines: [{ name: "Booth", lineTotalMinor: 4500, isBusiness: true }],
+};
+
+it("saves categories with the expense, reusing normalized matches and retrying without duplicates", async () => {
+  const { db } = test;
+  const input = { ...purchase, status: "confirmed", requestId: "purchase", newCategoryName: " Market  fees " };
+  const saved = await createExpense(db, "cook", input);
+  await expect(createExpense(db, "cook", input)).resolves.toEqual(saved);
+  const current = await getExpense(db, "cook", saved);
+  expect(current.lines[0]).toMatchObject({ categoryName: "Market fees" });
+
+  const second = await createExpense(db, "cook", { ...input, requestId: "another", newCategoryName: "MARKET FEES" });
+  expect((await getExpense(db, "cook", second)).lines[0]?.categoryId).toBe(current.lines[0]?.categoryId);
+
+  await editExpense(db, "cook", {
+    ...purchase, ...saved, revision: current.revision, newCategoryName: "Ｐａｃｋａｇｉｎｇ",
+    lines: [{ ...purchase.lines[0], id: current.lines[0]!.id }],
+  });
+  expect((await getExpense(db, "cook", saved)).lines[0]).toMatchObject({
+    id: current.lines[0]!.id, categoryId: "default-packaging", categoryName: "Packaging",
+  });
+
+  await expect(editExpense(db, "cook", {
+    ...purchase, ...saved, revision: current.revision, newCategoryName: "Unused",
+  })).rejects.toMatchObject({ code: "stale" });
+
+  const edited = await getExpense(db, "cook", saved);
+  await editExpense(db, "cook", {
+    ...purchase, ...saved, revision: edited.revision, newCategoryName: "Booth rental",
+    lines: [{ ...purchase.lines[0], id: edited.lines[0]!.id }],
+  });
+  expect((await getExpense(db, "cook", saved)).lines[0]).toMatchObject({
+    id: edited.lines[0]!.id, categoryName: "Booth rental",
+  });
+  expect((await listExpenseCategories(db, "cook")).filter(({ userId }) => userId)).toMatchObject([
+    { name: "Booth rental" }, { name: "Market fees" },
+  ]);
+});
+
+it("rolls back a new category when the expense write fails and rejects archived names", async () => {
+  const { db } = test;
+  const archived = await createExpenseCategory(db, "cook", "Archived fees");
+  await archiveExpenseCategory(db, "cook", archived.id);
+  const input = { ...purchase, status: "confirmed", requestId: "purchase" };
+  await expect(createExpense(db, "cook", { ...input, newCategoryName: "archived fees" }))
+    .rejects.toMatchObject({ code: "invalid_category" });
+  expect(await db.select().from(expense)).toEqual([]);
+
+  test.sqlite.exec(`CREATE TRIGGER fail_expense_line BEFORE INSERT ON ExpenseItem
+    BEGIN SELECT RAISE(ABORT, 'test write failure'); END;`);
+  await expect(createExpense(db, "cook", { ...input, newCategoryName: "Unused" })).rejects.toThrow();
+  expect(await db.select().from(expense)).toEqual([]);
+  expect((await listExpenseCategories(db, "cook")).some(({ name }) => name === "Unused")).toBe(false);
+});
 
 it("shares stable read-only defaults and keeps custom categories account-scoped", async () => {
   const { db } = test;

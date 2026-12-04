@@ -5,7 +5,7 @@ import PageHeader from "@/components/ui/PageHeader.astro";
 import PageBackLink from "@/components/ui/PageBackLink.astro";
 import { ManualExpenseForm } from "@/components/expenses/ManualExpenseForm";
 import { createDb } from "@/db";
-import { listExpenseCategories } from "@/features/expenses/expense-categories.server";
+import { expenseCategoryPickerOption, listExpenseCategories } from "@/features/expenses/expense-categories.server";
 import { getEditableExpenseLine, loadExpensePage } from "@/features/expenses/expense-pages.server";
 
 export const prerender = false;
@@ -19,8 +19,7 @@ const detailUrl = `/expenses/${encodeURIComponent(expense.id)}`;
 const line = getEditableExpenseLine(expense);
 if (!line) return Astro.redirect(detailUrl);
 const categories = (await listExpenseCategories(db, user.id, { includeArchived: true }))
-  .filter((category) => !category.archivedAt || category.id === line.categoryId)
-  .map(({ id, name }) => ({ id, name }));
+  .map(expenseCategoryPickerOption);
 ---
 <AppLayout title="Edit expense | Quick Pantry">
   <div class="space-y-8">
