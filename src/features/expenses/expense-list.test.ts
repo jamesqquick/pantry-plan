@@ -5,7 +5,7 @@ import ExpensesPage from "@/pages/expenses/index.astro";
 import ExpenseDetailPage from "@/pages/expenses/[id]/index.astro";
 import ExpenseEditPage from "@/pages/expenses/[id]/edit.astro";
 import { listExpenses } from "./expenses.server";
-import { expenseFiltersSchema } from "./expense-filters";
+import { expenseFiltersSchema, parseExpenseListUrl } from "./expense-filters";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
 vi.mock("cloudflare:workers", () => runtime);
@@ -155,13 +155,16 @@ it("ignores invalid URL filters and distinguishes filtered results from a new ac
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("No expenses yet");
   }
-  const reversed = await page("cook", undefined, false, "?search=flour&startDate=2026-12-31&endDate=2026-12-01");
+  const reversedQuery = "?search=flour&startDate=2026-12-31&endDate=2026-12-01";
+  const reversed = await page("cook", undefined, false, reversedQuery);
   expect(reversed.status).toBe(200);
   const reversedHtml = await reversed.text();
   expect(reversedHtml).not.toContain("The end date must be on or after the start date.");
   expect(reversedHtml).not.toContain("filters couldn’t be applied");
   expect(reversedHtml).toMatch(/name="search"[^>]*value="flour"/);
-  expect(reversedHtml).toMatch(/name="endDate" min="2026-12-31"/);
+  expect(parseExpenseListUrl(new URLSearchParams(reversedQuery))).toMatchObject({
+    startDate: "2026-12-31", endDate: undefined,
+  });
   expect(expenseFiltersSchema.safeParse({ startDate: "2026-12-31", endDate: "2026-12-01" }).success).toBe(false);
 
   const empty = await page("cook", undefined, false, "?search=flour&categoryId=default-ingredients");
