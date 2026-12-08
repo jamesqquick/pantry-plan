@@ -15,6 +15,7 @@ import { OrderMaterialsEditor, type OrderMaterialRow } from "./OrderMaterialsEdi
 import { OrderCostSummary } from "./OrderCostSummary";
 import { OrderCustomerFields } from "./OrderCustomerFields";
 import type { CustomerProfile } from "@/features/customers/customers.schemas";
+import { OrderIngredientAvailability } from "./OrderIngredientAvailability";
 import { materialLineCost, materialToUsage, type MaterialOption, type MaterialUsage } from "@/features/materials/materials";
 import { orderMaterialsSchema } from "@/features/materials/materials.schemas";
 import { buildGroceryList } from "@/lib/grocery/aggregate";
@@ -299,6 +300,8 @@ export default function OrderForm(props: OrderFormProps) {
           placeholder="Special requests, packaging, or pickup and delivery instructions."
         />
       </div>
+
+      <OrderIngredientAvailability items={validItems} recipeOptions={props.recipeOptions} />
 
       {/* Actions */}
       <MobileFormActions className="flex-row-reverse sm:flex-row sm:justify-start sm:gap-3">
