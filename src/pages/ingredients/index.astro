@@ -4,7 +4,7 @@ import { and, asc, count, eq, isNull, like, or } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
-import IngredientList from "@/components/ingredients/IngredientList";
+import IngredientList, { type IngredientListProps } from "@/components/ingredients/IngredientList";
 import { createDb, ingredient, ingredientCategory } from "@/db";
 
 export const prerender = false;
@@ -68,8 +68,23 @@ const [ingredients, [{ total }], categories] = await Promise.all([
     .orderBy(asc(ingredientCategory.name)),
 ]);
 
-const totalPages = Math.max(1, Math.ceil(total / limit));
-const categoryNames = categories.map((c) => c.name);
+const results: IngredientListProps = {
+  ingredients,
+  search,
+  category,
+  source,
+  categories: categories.map((c) => c.name),
+  totalCount: total,
+  page,
+  limit,
+  totalPages: Math.max(1, Math.ceil(total / limit)),
+};
+
+const headers = { Vary: "Accept", "Cache-Control": "private, no-store" };
+if (Astro.request.headers.get("Accept") === "application/json") {
+  return Response.json(results, { headers });
+}
+for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value);
 ---
 
 <AppLayout title="Ingredients — Quick Pantry">
@@ -101,17 +116,6 @@ const categoryNames = categories.map((c) => c.name);
       </a>
     </PageHeader>
 
-    <IngredientList
-      client:load
-      ingredients={ingredients}
-      search={search}
-      category={category}
-      source={source}
-      categories={categoryNames}
-      totalCount={total}
-      page={page}
-      limit={limit}
-      totalPages={totalPages}
-    />
+    <IngredientList client:load {...results} />
   </div>
 </AppLayout>

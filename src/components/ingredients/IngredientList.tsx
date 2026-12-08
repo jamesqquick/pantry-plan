@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from "react";
+import { useCallback, useRef, useState, useEffect } from "react";
 import { Input } from "@/components/ui/Input";
 import {
   Select,
@@ -33,7 +33,7 @@ function buildQueryString(
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     const s = String(v);
-    if (s && s !== "all" && !(k === "page" && s === "1") && !(k === "limit" && s === "25")) {
+    if (s && !(k === "source" && s === "all") && !(k === "page" && s === "1") && !(k === "limit" && s === "25")) {
       sp.set(k, s);
     }
   }
@@ -41,42 +41,79 @@ function buildQueryString(
   return qs ? `?${qs}` : "";
 }
 
-export default function IngredientList({
-  ingredients,
-  search: initialSearch,
-  category: initialCategory,
-  source: initialSource,
-  categories,
-  totalCount,
-  page,
-  limit,
-  totalPages,
-}: IngredientListProps) {
+export default function IngredientList(initial: IngredientListProps) {
+  const [results, setResults] = useState(initial);
+  const [searchValue, setSearchValue] = useState(initial.search);
+  const [searchError, setSearchError] = useState<"retry" | "sign-in" | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const categoryRef = useRef<HTMLInputElement>(null);
-  const sourceRef = useRef<HTMLInputElement>(null);
-  const [searchValue, setSearchValue] = useState(initialSearch);
+  const submittingFilter = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const request = useRef<AbortController | undefined>(undefined);
+  const { ingredients, search, category, source, categories, totalCount, page, limit, totalPages } = results;
 
-  // Debounced search — submit the form 300ms after the user stops typing.
+  const cancelSearch = useCallback(() => {
+    clearTimeout(timer.current);
+    request.current?.abort();
+  }, []);
+
   useEffect(() => {
-    if (searchValue === initialSearch) return;
-    const t = setTimeout(() => {
-      formRef.current?.requestSubmit();
-    }, 300);
-    return () => clearTimeout(t);
-  }, [searchValue, initialSearch]);
+    document.addEventListener("astro:before-preparation", cancelSearch);
+    window.addEventListener("popstate", cancelSearch);
+    return () => {
+      document.removeEventListener("astro:before-preparation", cancelSearch);
+      window.removeEventListener("popstate", cancelSearch);
+      cancelSearch();
+    };
+  }, [cancelSearch]);
 
-  function submitForm() {
-    formRef.current?.requestSubmit();
+  async function refreshResults(value: string) {
+    cancelSearch();
+    setSearchError(null);
+    const controller = new AbortController();
+    request.current = controller;
+    const startingUrl = window.location.href;
+    const isCurrent = () => !controller.signal.aborted && window.location.href === startingUrl;
+    const href = `/ingredients${buildQueryString({ search: value.trim(), category, source, limit })}`;
+    try {
+      const response = await fetch(href, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!isCurrent()) return;
+      if (response.redirected && new URL(response.url).pathname === "/login") {
+        setSearchError("sign-in");
+        return;
+      }
+      if (!response.ok) {
+        setSearchError("retry");
+        return;
+      }
+      const next: IngredientListProps = await response.json();
+      if (!isCurrent()) return;
+      window.history.replaceState(window.history.state, "", href);
+      setResults(next);
+    } catch {
+      if (isCurrent()) setSearchError("retry");
+    }
   }
 
-  const baseParams = {
-    search: initialSearch,
-    category: initialCategory,
-    source: initialSource,
-    limit,
-  };
+  function changeFilter(name: "category" | "source", value: string) {
+    const form = formRef.current;
+    const field = form?.elements.namedItem(name);
+    if (!form || !(field instanceof HTMLInputElement)) return;
+    cancelSearch();
+    const previousValue = field.value;
+    field.value = value;
+    submittingFilter.current = true;
+    try {
+      form.requestSubmit();
+    } finally {
+      submittingFilter.current = false;
+      field.value = previousValue;
+    }
+  }
+
+  const baseParams = { search, category, source, limit };
 
   const prevHref =
     page > 1
@@ -87,8 +124,8 @@ export default function IngredientList({
       ? `/ingredients${buildQueryString({ ...baseParams, page: page + 1 })}`
       : null;
 
-  if (ingredients.length === 0 && !initialSearch && !initialCategory && initialSource === "all") {
-    return (
+  const emptyCatalog = ingredients.length === 0 && !search && !category && source === "all";
+  const emptyCatalogMessage = emptyCatalog && (
       <div className="rounded-lg border border-dashed border-border bg-card/50 p-12 text-center">
         <div className="mx-auto mb-4 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary-icon-bg text-primary-icon-fg">
           {/* Lucide Carrot */}
@@ -116,8 +153,7 @@ export default function IngredientList({
           Browse the global catalog or create your first custom ingredient.
         </p>
       </div>
-    );
-  }
+  );
 
   return (
     <div className="space-y-6">
@@ -126,6 +162,11 @@ export default function IngredientList({
         ref={formRef}
         method="get"
         action="/ingredients"
+        onSubmit={(event) => {
+          if (submittingFilter.current) return;
+          event.preventDefault();
+          void refreshResults(searchValue);
+        }}
         className="flex flex-col gap-3 sm:flex-row sm:items-end"
       >
         <div className="flex-1">
@@ -147,32 +188,35 @@ export default function IngredientList({
               <path d="m21 21-4.3-4.3" />
             </svg>
             <Input
-              ref={searchInputRef}
               type="search"
               name="search"
               value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearchValue(value);
+                setSearchError(null);
+                cancelSearch();
+                if (value.trim() !== search) {
+                  timer.current = setTimeout(() => void refreshResults(value), 300);
+                }
+              }}
               placeholder="Search by name…"
               className="pl-9"
             />
           </label>
         </div>
 
-        <input ref={categoryRef} type="hidden" name="category" value={initialCategory} />
-        <input ref={sourceRef} type="hidden" name="source" value={initialSource} />
+        <input type="hidden" name="category" value={category} />
+        <input type="hidden" name="source" value={source} />
+        <input type="hidden" name="limit" value={limit} />
 
         <div className="flex gap-2">
           <div className="w-full sm:w-44">
             <Select
-              value={initialCategory || "all"}
-              onValueChange={(val) => {
-                if (categoryRef.current) {
-                  categoryRef.current.value = val === "all" ? "" : val;
-                }
-                submitForm();
-              }}
+              value={category || "all"}
+              onValueChange={(val) => changeFilter("category", val === "all" ? "" : val)}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Category">
                 <SelectValue placeholder="All categories" />
               </SelectTrigger>
               <SelectContent>
@@ -188,15 +232,10 @@ export default function IngredientList({
 
           <div className="w-full sm:w-36">
             <Select
-              value={initialSource}
-              onValueChange={(val) => {
-                if (sourceRef.current) {
-                  sourceRef.current.value = val;
-                }
-                submitForm();
-              }}
+              value={source}
+              onValueChange={(val) => changeFilter("source", val)}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Source">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -210,11 +249,19 @@ export default function IngredientList({
       </form>
 
       {/* Results info */}
-      <p className="text-meta text-muted-foreground">
-        {totalCount === 0
-          ? "No ingredients match your filters."
-          : `${totalCount} ingredient${totalCount === 1 ? "" : "s"} found.`}
-      </p>
+      {searchError === "retry" && <p role="alert" className="text-meta text-muted-foreground">Couldn’t update results. Press Enter to try again.</p>}
+      {searchError === "sign-in" && (
+        <p role="alert" className="text-meta text-muted-foreground">
+          Your session expired. <a className="underline" href={`/login?${new URLSearchParams({ next: `/ingredients${buildQueryString({ ...baseParams, search: searchValue.trim() })}` })}`}>Sign in again</a> to continue.
+        </p>
+      )}
+      {emptyCatalogMessage || (
+        <p role="status" className="text-meta text-muted-foreground">
+          {totalCount === 0
+            ? "No ingredients match your filters."
+            : `${totalCount} ingredient${totalCount === 1 ? "" : "s"} found.`}
+        </p>
+      )}
 
       {/* List */}
       {ingredients.length > 0 && (
