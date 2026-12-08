@@ -12,6 +12,7 @@ import { centsToDollarsInput, dollarsInputToCents } from "@/lib/money";
 import { MaterialForm } from "@/components/materials/MaterialForm";
 import { OrderMaterialsEditor, type OrderMaterialRow } from "./OrderMaterialsEditor";
 import { OrderCostSummary } from "./OrderCostSummary";
+import { OrderIngredientAvailability } from "./OrderIngredientAvailability";
 import { materialLineCost, materialToUsage, type MaterialOption, type MaterialUsage } from "@/features/materials/materials";
 import { orderMaterialsSchema } from "@/features/materials/materials.schemas";
 import { buildGroceryList } from "@/lib/grocery/aggregate";
@@ -268,6 +269,8 @@ export default function OrderForm(props: OrderFormProps) {
           placeholder="Special requests, packaging, or pickup and delivery instructions."
         />
       </div>
+
+      <OrderIngredientAvailability items={validItems} recipeOptions={props.recipeOptions} />
 
       {/* Actions */}
       <MobileFormActions className="flex-row-reverse sm:flex-row sm:justify-start sm:gap-3">

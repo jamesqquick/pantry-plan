@@ -436,7 +436,7 @@ describe("OrderForm", () => {
     expect(payload).not.toHaveProperty("availability");
   });
 
-  it("uses the initial edit selection and removes stale notices when its recipe changes", async () => {
+  it("shows edit notices between Notes and Save order, and removes them when no longer applicable", async () => {
     const user = userEvent.setup();
     render(<OrderForm
       mode="edit"
@@ -465,10 +465,16 @@ describe("OrderForm", () => {
       ]}
     />);
 
+    const notes = screen.getByRole("textbox", { name: /Notes/ });
+    const heading = screen.getByRole("heading", { name: "Ingredient availability" });
+    const save = screen.getByRole("button", { name: "Save order" });
+    expect(notes.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heading.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: /Bread needs a volume conversion/ })).toBeTruthy();
     await user.click(screen.getByRole("combobox", { name: "Recipe 1" }));
     await user.click(screen.getByRole("option", { name: "Soup" }));
     expect(screen.queryByRole("link", { name: /Bread needs a volume conversion/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Ingredient availability" })).toBeNull();
   });
 
   it("updates combination warnings using only the selected recipes", async () => {
