@@ -4,6 +4,7 @@ import { mcpOrderRequest, order, orderItem, recipe, type Db } from "@/db";
 import { chunkInValues } from "@/db/chunked-read";
 import { chunkRows } from "@/db/chunked-insert";
 import { orderMaterialStatements } from "@/features/materials/order-materials.server";
+import { CustomerNotFoundError, getCustomer } from "@/features/customers/customers.server";
 import { OrderError } from "./orders.errors";
 import type { OrderCreateInput, OrderItemInput, OrderStatusUpdateInput, OrderUpdateInput } from "./orders.schemas";
 
@@ -27,7 +28,31 @@ function orderItemInserts(db: Db, orderId: string, items: readonly OrderItemInpu
     .map((rows) => db.insert(orderItem).values(rows));
 }
 
+function validateCustomerSelection(input: Pick<OrderCreateInput, "customerId" | "customerName" | "customerContact">) {
+  if (input.customerId !== undefined && (input.customerName !== undefined || input.customerContact !== undefined)) {
+    throw new OrderError("BAD_REQUEST", "Use a saved customer ID or enter customer details manually, not both.");
+  }
+}
+
+async function customerSnapshot(db: Db, userId: string, customerId: string) {
+  try {
+    const { name, phone, email } = await getCustomer(db, userId, customerId);
+    return {
+      customerId,
+      customerName: name,
+      customerPhone: phone,
+      customerEmail: email,
+      // Keep the old single contact field useful for older order clients.
+      customerContact: email ?? phone,
+    };
+  } catch (error) {
+    if (error instanceof CustomerNotFoundError) throw new OrderError("NOT_FOUND", error.message);
+    throw error;
+  }
+}
+
 export async function createOrder(db: Db, userId: string, input: OrderCreateInput, mcpRequestId?: string) {
+  validateCustomerSelection(input);
   const values = {
     userId,
     name: input.name,
@@ -43,7 +68,13 @@ export async function createOrder(db: Db, userId: string, input: OrderCreateInpu
   };
   const retry = mcpRequestId ? {
     id: mcpRequestId,
-    hash: await hashOrderRequest({ ...values, items: input.items, materials: input.materials }),
+    hash: await hashOrderRequest({
+      ...values,
+      // Keep old retry hashes intact and exclude mutable profile details from the hash.
+      ...(input.customerId ? { customerId: input.customerId } : {}),
+      items: input.items,
+      materials: input.materials,
+    }),
   } : null;
 
   if (retry) {
@@ -52,6 +83,7 @@ export async function createOrder(db: Db, userId: string, input: OrderCreateInpu
   }
 
   await ensureAllRecipesOwned(db, userId, input.items.map(({ recipeId }) => recipeId));
+  const snapshot = input.customerId ? await customerSnapshot(db, userId, input.customerId) : {};
 
   const id = createId();
   const requestWrites = retry ? [db.insert(mcpOrderRequest).values({
@@ -60,7 +92,7 @@ export async function createOrder(db: Db, userId: string, input: OrderCreateInpu
   const materialWrites = await orderMaterialStatements(db, userId, id, input.materials);
   try {
     await db.batch([
-      db.insert(order).values({ ...values, id }),
+      db.insert(order).values({ ...values, ...snapshot, id }),
       ...requestWrites,
       ...orderItemInserts(db, id, input.items),
       ...materialWrites,
@@ -111,7 +143,8 @@ type OrderPatch = Omit<Partial<OrderUpdateInput>, "id" | "notes"> & {
 };
 
 export async function updateOrder(db: Db, userId: string, input: OrderPatch) {
-  const { id, items, materials, notes, deliveryAddress, ...fields } = input;
+  validateCustomerSelection(input);
+  const { id, items, materials, notes, deliveryAddress, customerId, customerName, customerContact, ...fields } = input;
   const ownedOrder = and(eq(order.id, id), eq(order.userId, userId));
   const findOwnedOrder = () => db.select({ id: order.id }).from(order).where(ownedOrder).get();
   const itemWrites = items === undefined ? [] : [
@@ -124,8 +157,34 @@ export async function updateOrder(db: Db, userId: string, input: OrderPatch) {
     await ensureAllRecipesOwned(db, userId, items.map(({ recipeId }) => recipeId));
   }
   const materialWrites = materials === undefined ? [] : await orderMaterialStatements(db, userId, id, materials);
+  const snapshot = customerId ? await customerSnapshot(db, userId, customerId) : null;
+  const keepSnapshotIfSame = (column: typeof order["customerName" | "customerContact" | "customerPhone" | "customerEmail"], value: string | null) =>
+    sql`case when ${order.customerId} = ${customerId} then ${column} else ${value} end`;
+  const nameChanged = customerName === undefined ? sql`false` : sql`${order.customerName} is not ${customerName}`;
+  const contactChanged = customerContact === undefined ? sql`false` : sql`${order.customerContact} is not ${customerContact}`;
+  const customerFields = snapshot ? {
+    customerId: snapshot.customerId,
+    customerName: keepSnapshotIfSame(order.customerName, snapshot.customerName),
+    customerContact: keepSnapshotIfSame(order.customerContact, snapshot.customerContact),
+    customerPhone: keepSnapshotIfSame(order.customerPhone, snapshot.customerPhone),
+    customerEmail: keepSnapshotIfSame(order.customerEmail, snapshot.customerEmail),
+  } : customerId === null ? {
+    customerId: null,
+    customerName: null,
+    customerContact: null,
+    customerPhone: null,
+    customerEmail: null,
+  } : {
+    customerId: customerName === undefined && customerContact === undefined ? undefined
+      : sql`case when ${nameChanged} or ${contactChanged} then null else ${order.customerId} end`,
+    customerName,
+    customerContact,
+    customerPhone: customerContact === undefined ? undefined : sql`case when ${contactChanged} then null else ${order.customerPhone} end`,
+    customerEmail: customerContact === undefined ? undefined : sql`case when ${contactChanged} then null else ${order.customerEmail} end`,
+  };
   const update = db.update(order).set({
     ...fields,
+    ...customerFields,
     notes: notes === undefined ? undefined : notes?.trim() || null,
     // Read the current method in the write itself so an address edit cannot race a switch to pickup.
     deliveryAddress: fields.fulfillmentMethod === "PICKUP" ? null : deliveryAddress === undefined ? undefined

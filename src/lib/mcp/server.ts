@@ -3,6 +3,8 @@ import { McpServer, type Tool, type ToolAnnotations } from "@modelcontextprotoco
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { user, type Db } from "@/db";
+import { customerCreateSchema, customerProfileSchema, customerSearchSchema, customerUpdateSchema } from "@/features/customers/customers.schemas";
+import { createCustomer, CustomerNotFoundError, searchCustomers, updateCustomer } from "@/features/customers/customers.server";
 import { saveImportedRecipeTextOnlySchema } from "@/features/import/import.schemas";
 import {
   createRecipeToolSchema,
@@ -36,7 +38,7 @@ import {
 import { parseRecipeFromUrl } from "@/lib/parse/parse-recipe";
 import { isSafeHttpUrl } from "@/lib/url";
 import { authenticateMcpRequest, mcpAuthChallenge } from "./auth";
-import { MCP_SCOPES, OAUTH_SCOPES } from "@/lib/oauth-config";
+import { MCP_BASE_SCOPES, type MCP_SCOPES, OAUTH_SCOPES } from "@/lib/oauth-config";
 import { searchRecipes } from "./search-recipes";
 import { createMcpRecipe } from "./create-recipe";
 import { RecipePhotoStorageUnavailableError } from "./create-recipe";
@@ -77,6 +79,8 @@ import {
   materialOutputSchema,
 } from "@/features/mcp/material-tools.schemas";
 import { createMaterial, getMaterial, listMaterials, MaterialNotFoundError, updateMaterial } from "@/features/materials/materials.server";
+
+type McpScope = (typeof MCP_SCOPES)[number];
 
 function toolError(message: string) {
   return {
@@ -160,7 +164,7 @@ export function createServer(
   rateLimit: RateLimit | undefined,
   search?: McpSearchContext,
   permissions: { scopes: readonly string[]; grantedScopes: readonly string[] } = {
-    scopes: MCP_SCOPES,
+    scopes: MCP_BASE_SCOPES,
     grantedScopes: [],
   },
   photos?: RecipePhotoStorage,
@@ -169,7 +173,7 @@ export function createServer(
   const advertisedTools: Array<Tool & { securitySchemes: { type: string; scopes: string[] }[] }> = [];
   function toolConfig<Input extends z.ZodObject, Output extends z.ZodObject>(
     name: string,
-    scope: (typeof MCP_SCOPES)[number],
+    scope: McpScope,
     config: { title: string; description: string; inputSchema: Input; outputSchema: Output; annotations: ToolAnnotations },
   ) {
     const securitySchemes = [{ type: "oauth2", scopes: [scope] }];
@@ -184,14 +188,15 @@ export function createServer(
     });
     return { ...config, _meta };
   }
-  const permissionError = (scope: (typeof MCP_SCOPES)[number]) => {
-    if (permissions.scopes.includes(scope)) return null;
+  const permissionError = (...scopes: McpScope[]) => {
+    const missing = scopes.filter((scope) => !permissions.scopes.includes(scope));
+    if (!missing.length) return null;
     // Better Auth replaces the consent scope list on approval. Keep existing grants in the request.
     const requested = OAUTH_SCOPES
-      .filter((candidate) => candidate === scope || permissions.grantedScopes.includes(candidate))
+      .filter((candidate) => scopes.some((scope) => scope === candidate) || permissions.grantedScopes.includes(candidate))
       .join(" ");
     return {
-      ...toolError(`Quick Pantry requires the ${scope} permission for this tool.`),
+      ...toolError(`Quick Pantry requires the ${missing.join(" and ")} permission${missing.length === 1 ? "" : "s"} for this tool.`),
       _meta: { "mcp/www_authenticate": [mcpAuthChallenge(origin, requested)] },
     };
   };
@@ -570,12 +575,12 @@ export function createServer(
     }),
   );
 
-  async function runOrderTool(
-    scope: "orders:read" | "orders:write",
+  async function runDataTool(
+    scope: McpScope | McpScope[],
     errorMessage: string,
     run: () => Promise<Record<string, unknown>>,
   ) {
-    const denied = permissionError(scope);
+    const denied = permissionError(...(Array.isArray(scope) ? scope : [scope]));
     if (denied) return denied;
     if (await isRateLimited(rateLimit, userId)) {
       return toolError("Too many requests. Please try again later.");
@@ -587,16 +592,19 @@ export function createServer(
         structuredContent: result,
       };
     } catch (error) {
-      if (error instanceof OrderError || error instanceof MaterialNotFoundError) return toolError(error.message);
+      if (error instanceof OrderError || error instanceof MaterialNotFoundError || error instanceof CustomerNotFoundError) return toolError(error.message);
       // Database errors can include customer contact information in SQL parameters.
-      console.error("Unexpected MCP order error:", errorMessage);
+      console.error("Unexpected MCP order, material, or customer error:", errorMessage);
       return toolError(errorMessage);
     }
   }
 
-  const orderReadAnnotations = {
+  const dataReadAnnotations = {
     readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
   };
+
+  const orderWriteScopes = (customerId: string | null | undefined): McpScope[] =>
+    customerId == null ? ["orders:write"] : ["orders:write", "customers:read"];
 
   server.registerTool(
     "list_orders",
@@ -605,9 +613,9 @@ export function createServer(
       description: "List the authenticated user's customer orders, newest first. Optionally filter by status. Pass nextCursor as cursor with the same filter to fetch the next page. Use get_order for customer contact, delivery details, and recipe batches.",
       inputSchema: listOrdersToolSchema,
       outputSchema: orderListOutputSchema,
-      annotations: orderReadAnnotations,
+      annotations: dataReadAnnotations,
     }),
-    (input) => runOrderTool("orders:read", "Could not list orders.",
+    (input) => runDataTool("orders:read", "Could not list orders.",
       () => listOrders(db, userId, origin, input)),
   );
 
@@ -615,12 +623,12 @@ export function createServer(
     "get_order",
     toolConfig("get_order", "orders:read", {
       title: "Get customer order",
-      description: "Get one of the authenticated user's customer orders by ID, including its status, recipe batches, packaging materials, notes, and customer details.",
+      description: "Get one of your customer orders by ID, including its status, recipe batches, packaging materials, notes, and customer details saved on the order. Contact details are snapshots, not live customer profile data.",
       inputSchema: getOrderToolSchema,
       outputSchema: orderDetailsOutputSchema,
-      annotations: orderReadAnnotations,
+      annotations: dataReadAnnotations,
     }),
-    ({ orderId }) => runOrderTool("orders:read", "Could not get the order.",
+    ({ orderId }) => runDataTool("orders:read", "Could not get the order.",
       () => getOrder(db, userId, origin, orderId)),
   );
 
@@ -631,9 +639,9 @@ export function createServer(
       description: "Get consolidated ingredient quantities, conversion warnings, and estimated ingredient and packaging costs for one saved order. Customer charges are separate. Report partial subtotals and explain missing data or estimates outside the supported range.",
       inputSchema: getOrderToolSchema,
       outputSchema: orderGroceryOutputSchema,
-      annotations: orderReadAnnotations,
+      annotations: dataReadAnnotations,
     }),
-    ({ orderId }) => runOrderTool("orders:read", "Could not get the order grocery list.",
+    ({ orderId }) => runDataTool("orders:read", "Could not get the order grocery list.",
       () => getOrderGroceryList(db, userId, origin, orderId)),
   );
 
@@ -646,7 +654,7 @@ export function createServer(
       outputSchema: orderLinkOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }),
-    ({ requestId, ...input }) => runOrderTool("orders:write", "Could not create the order.", async () => {
+    ({ requestId, ...input }) => runDataTool(orderWriteScopes(input.customerId), "Could not create the order.", async () => {
       const { id } = await createOrder(db, userId, {
         ...input,
         status: "DRAFT",
@@ -665,7 +673,7 @@ export function createServer(
       outputSchema: orderStatusOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     }),
-    ({ orderId, status }) => runOrderTool("orders:write", "Could not update the order status.", async () => {
+    ({ orderId, status }) => runDataTool("orders:write", "Could not update the order status.", async () => {
       const saved = await updateOrderStatus(db, userId, { id: orderId, status });
       return { ...orderLink(saved.id, origin), status: saved.status };
     }),
@@ -680,7 +688,7 @@ export function createServer(
       outputSchema: orderLinkOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     }),
-    ({ orderId, ...patch }) => runOrderTool("orders:write", "Could not edit the order.", async () => {
+    ({ orderId, ...patch }) => runDataTool(orderWriteScopes(patch.customerId), "Could not edit the order.", async () => {
       const { id } = await updateOrder(db, userId, { ...patch, id: orderId });
       return orderLink(id, origin);
     }),
@@ -695,7 +703,7 @@ export function createServer(
       outputSchema: getOrderToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     }),
-    ({ orderId }) => runOrderTool("orders:write", "Could not delete the order.", async () => {
+    ({ orderId }) => runDataTool("orders:write", "Could not delete the order.", async () => {
       const { id } = await deleteOrder(db, userId, orderId);
       return { orderId: id };
     }),
@@ -708,9 +716,9 @@ export function createServer(
       description: "List your packaging and supply materials, optionally filtering by a literal name substring (case-insensitive for ASCII). Use the returned id as materialId in create_order. Pass nextOffset as offset with the same query and limit to get the next page.",
       inputSchema: listMaterialsToolSchema,
       outputSchema: materialListOutputSchema,
-      annotations: orderReadAnnotations,
+      annotations: dataReadAnnotations,
     }),
-    (input) => runOrderTool("orders:read", "Could not list materials.",
+    (input) => runDataTool("orders:read", "Could not list materials.",
       () => listMaterials(db, userId, input)),
   );
 
@@ -721,9 +729,9 @@ export function createServer(
       description: "Get one of your packaging or supply materials by ID, with purchase price, amount, and usage unit.",
       inputSchema: materialIdToolSchema,
       outputSchema: materialOutputSchema,
-      annotations: orderReadAnnotations,
+      annotations: dataReadAnnotations,
     }),
-    ({ id }) => runOrderTool("orders:read", "Could not get the material.",
+    ({ id }) => runDataTool("orders:read", "Could not get the material.",
       () => getMaterial(db, userId, id)),
   );
 
@@ -736,7 +744,7 @@ export function createServer(
       outputSchema: materialIdToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     }),
-    (input) => runOrderTool("orders:write", "Could not create the material.", async () => {
+    (input) => runDataTool("orders:write", "Could not create the material.", async () => {
       const { id } = await createMaterial(db, userId, input);
       return { id };
     }),
@@ -751,8 +759,47 @@ export function createServer(
       outputSchema: materialIdToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     }),
-    (input) => runOrderTool("orders:write", "Could not edit the material.", async () => {
+    (input) => runDataTool("orders:write", "Could not edit the material.", async () => {
       const { id } = await updateMaterial(db, userId, input);
+      return { id };
+    }),
+  );
+
+  server.registerTool(
+    "search_customers",
+    toolConfig("search_customers", "customers:read", {
+      title: "Search customer profiles",
+      description: "Search your saved customer profiles by name, phone, or email. If hasMore is true, narrow the query. If multiple profiles could match, never guess. Ask the user to confirm the right profile before editing it or attaching it to an order.",
+      inputSchema: customerSearchSchema,
+      outputSchema: z.strictObject({ customers: z.array(customerProfileSchema), hasMore: z.boolean() }),
+      annotations: dataReadAnnotations,
+    }),
+    (input) => runDataTool("customers:read", "Could not search for customers.", () => searchCustomers(db, userId, input)),
+  );
+
+  server.registerTool(
+    "create_customer",
+    toolConfig("create_customer", "customers:write", {
+      title: "Create customer profile",
+      description: "Save a customer profile with a name and optional phone and email. Search first if you have customers:read to avoid duplicates. This does not attach the profile to an order.",
+      inputSchema: customerCreateSchema,
+      outputSchema: customerProfileSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }),
+    (input) => runDataTool("customers:write", "Could not create the customer.", () => createCustomer(db, userId, input)),
+  );
+
+  server.registerTool(
+    "edit_customer",
+    toolConfig("edit_customer", "customers:write", {
+      title: "Edit customer profile",
+      description: "Edit one of your customer profiles by ID. Omit fields to keep them. Pass null or a blank string to clear a phone number or email address. This does not change contact details saved on existing orders.",
+      inputSchema: customerUpdateSchema,
+      outputSchema: customerProfileSchema.pick({ id: true }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }),
+    (input) => runDataTool("customers:write", "Could not edit the customer.", async () => {
+      const { id } = await updateCustomer(db, userId, input);
       return { id };
     }),
   );

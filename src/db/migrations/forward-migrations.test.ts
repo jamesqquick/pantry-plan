@@ -115,3 +115,50 @@ it("lets the running Worker choose ChatGPT scopes without changing existing cons
     .toEqual({ status: "CONFIRMED" });
   expect(db.prepare("SELECT count(*) AS count FROM McpOrderRequest").get()).toEqual({ count: 0 });
 });
+
+it("adds customer scopes to persisted Quick Pantry MCP resources without broadening grants", () => {
+  const migration = "0020_customer_profiles.sql";
+  const db = databaseBefore(migration);
+  const priorScopes = '["orders:read","orders:write","offline_access"]';
+  const partialScopes = '["orders:read","orders:write","offline_access","customers:read"]';
+  db.exec(`
+    INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test');
+    INSERT INTO oauthClient (id, clientId, redirectUris, scopes) VALUES
+      ('chatgpt', 'quick-pantry-chatgpt', '[]', NULL),
+      ('registered', 'registered-client', '[]', '${priorScopes}');
+    INSERT INTO oauthResource (id, identifier, name, allowedScopes) VALUES
+      ('common', 'https://quickpantry.test/mcp', 'Renamed MCP', '${priorScopes}'),
+      ('registered', 'https://preview.quickpantry.test/mcp', 'Quick Pantry MCP', '${partialScopes}'),
+      ('unrestricted', 'https://unrestricted.quickpantry.test/mcp', 'Quick Pantry MCP', NULL),
+      ('other-name', 'https://other.test/mcp', 'Other MCP', '${priorScopes}'),
+      ('other-path', 'https://quickpantry.test/api', 'Quick Pantry MCP', '${priorScopes}');
+    INSERT INTO oauthClientResource (id, clientId, resourceId) VALUES
+      ('common-link', 'quick-pantry-chatgpt', 'https://quickpantry.test/mcp'),
+      ('registered-link', 'registered-client', 'https://preview.quickpantry.test/mcp'),
+      ('unrestricted-link', 'quick-pantry-chatgpt', 'https://unrestricted.quickpantry.test/mcp'),
+      ('other-path-link', 'quick-pantry-chatgpt', 'https://quickpantry.test/api');
+    INSERT INTO oauthConsent (id, clientId, userId, scopes)
+      VALUES ('grant', 'quick-pantry-chatgpt', 'cook', '${priorScopes}');
+    INSERT INTO oauthRefreshToken (id, token, clientId, userId, expiresAt, scopes)
+      VALUES ('refresh', 'fixture-refresh', 'quick-pantry-chatgpt', 'cook', 10000, '${priorScopes}');
+    INSERT INTO oauthAccessToken (id, token, clientId, userId, refreshId, expiresAt, scopes)
+      VALUES ('access', 'fixture-access', 'quick-pantry-chatgpt', 'cook', 'refresh', 10000, '${priorScopes}');
+  `);
+
+  applyMigration(db, migration);
+
+  const resource = db.prepare("SELECT allowedScopes FROM oauthResource WHERE id = ?");
+  const expected = ["customers:read", "customers:write", "offline_access", "orders:read", "orders:write"];
+  expect(JSON.parse(resource.get("common")!.allowedScopes as string).sort()).toEqual(expected);
+  expect(resource.get("registered")).toEqual({ allowedScopes: partialScopes });
+  expect(resource.get("unrestricted")).toEqual({ allowedScopes: null });
+  for (const id of ["other-name", "other-path"]) {
+    expect(resource.get(id)).toEqual({ allowedScopes: priorScopes });
+  }
+  expect(db.prepare("SELECT id, scopes FROM oauthClient ORDER BY id").all()).toEqual([
+    { id: "chatgpt", scopes: null }, { id: "registered", scopes: priorScopes },
+  ]);
+  for (const table of ["oauthConsent", "oauthAccessToken", "oauthRefreshToken"]) {
+    expect(db.prepare(`SELECT scopes FROM ${table}`).all()).toEqual([{ scopes: priorScopes }]);
+  }
+});

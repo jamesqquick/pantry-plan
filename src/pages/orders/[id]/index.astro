@@ -101,13 +101,20 @@ const dueTimeLabel = formatDueTime(o.dueTime);
         <h2 id="order-customer-heading" class="font-display text-xl text-foreground">
           Customer
         </h2>
-        {o.customerName ? (
+        {o.customerName && (
           <p class="mt-2 text-sm font-medium text-foreground">{o.customerName}</p>
-        ) : (
+        )}
+        {!o.customerName && !o.customerContact && !o.customerPhone && !o.customerEmail && (
           <p class="mt-2 text-sm text-muted-foreground">Customer not added</p>
         )}
-        {o.customerContact && (
-          <p class="mt-1 break-all text-sm text-muted-foreground">{o.customerContact}</p>
+        {o.customerId || o.customerPhone || o.customerEmail ? (
+          <>
+            {o.customerPhone && <p class="mt-1 break-words text-sm text-muted-foreground">{o.customerPhone}</p>}
+            {o.customerEmail && <p class="mt-1 break-words text-sm text-muted-foreground">{o.customerEmail}</p>}
+            <p class="mt-2 text-xs text-muted-foreground">Details saved on this order</p>
+          </>
+        ) : o.customerContact && (
+          <p class="mt-1 break-words text-sm text-muted-foreground">{o.customerContact}</p>
         )}
       </section>
 
