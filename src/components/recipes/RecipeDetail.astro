@@ -70,26 +70,29 @@ const details = servings == null ? timing : [...timing, { label: "Servings", val
   </PageHeader>
 
   <div class="grid gap-8 lg:grid-cols-5">
-    <section class="min-w-0 lg:col-span-2" aria-labelledby="ingredients-title">
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h2 id="ingredients-title" class="font-editorial text-3xl">Ingredients</h2>
-        <slot name="ingredients-meta" />
-      </div>
-      {ingredients.length > 0 ? (
-        groupIngredients(ingredients).map(({ name, rows }) => (
-          <div class="mt-4">
-            {name && <h3 class="break-words font-semibold">{name}</h3>}
-            <ul role="list" class="space-y-1 text-body">
-              {rows.map((line) => (
-                <li class="border-b border-divider py-3 leading-relaxed">{formatIngredientLine(line)}</li>
-              ))}
-            </ul>
-          </div>
-        ))
-      ) : (
-        <p class="mt-3 text-body text-muted-foreground"><slot name="empty-ingredients">No ingredients listed.</slot></p>
-      )}
-    </section>
+    <div class="min-w-0 space-y-6 lg:col-span-2">
+      <section aria-labelledby="ingredients-title">
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 id="ingredients-title" class="font-editorial text-3xl">Ingredients</h2>
+          <slot name="ingredients-meta" />
+        </div>
+        {ingredients.length > 0 ? (
+          groupIngredients(ingredients).map(({ name, rows }) => (
+            <div class="mt-4">
+              {name && <h3 class="break-words font-semibold">{name}</h3>}
+              <ul role="list" class="space-y-1 text-body">
+                {rows.map((line) => (
+                  <li class="border-b border-divider py-3 leading-relaxed">{formatIngredientLine(line)}</li>
+                ))}
+              </ul>
+            </div>
+          ))
+        ) : (
+          <p class="mt-3 text-body text-muted-foreground"><slot name="empty-ingredients">No ingredients listed.</slot></p>
+        )}
+      </section>
+      <slot name="after-ingredients" />
+    </div>
 
     <section class="min-w-0 lg:col-span-3" aria-labelledby="instructions-title">
       <h2 id="instructions-title" class="font-editorial text-3xl">Instructions</h2>

@@ -7,7 +7,7 @@ import PageBackLink from "@/components/ui/PageBackLink.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
 import { GroceryListDisplay } from "@/components/orders/GroceryListDisplay";
 import OrderMaterialsList from "@/components/orders/OrderMaterialsList.astro";
-import OrderListSection from "@/components/orders/OrderListSection.astro";
+import DisclosureSection from "@/components/ui/DisclosureSection.astro";
 import { OrderCostSummary } from "@/components/orders/OrderCostSummary";
 import { DeleteOrderButton } from "@/components/orders/DeleteOrderButton";
 import { OrderStatusSelect } from "@/components/orders/OrderStatusSelect";
@@ -197,9 +197,9 @@ const dueTimeLabel = formatDueTime(o.dueTime);
       </ul>
     </section>
 
-    <OrderListSection id="order-ingredients" title="Ingredient List" countLabel={`${groceryResult.totals.length} ${groceryResult.totals.length === 1 ? "ingredient" : "ingredients"}`}>
+    <DisclosureSection id="order-ingredients" title="Ingredient List" summaryLabel={`${groceryResult.totals.length} ${groceryResult.totals.length === 1 ? "ingredient" : "ingredients"}`}>
       <GroceryListDisplay client:load grocery={groceryResult} showCost={true} showTotal={false} />
-    </OrderListSection>
+    </DisclosureSection>
 
     <OrderMaterialsList items={savedMaterials} />
     <OrderCostSummary grocery={groceryResult} materialsCostCents={materialsCostCents} hasMaterialLines={savedMaterials.length > 0} hasUnavailableRecipes={unavailableRecipeCount > 0} />

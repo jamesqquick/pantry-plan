@@ -45,6 +45,23 @@ afterEach(() => {
 });
 
 describe("GroceryListDisplay", () => {
+  it("reuses prices and review notes on a recipe without order controls or a duplicate total", () => {
+    render(<GroceryListDisplay showActions={false} showTotal={false} recipeEditHref="/recipes/bread/edit#recipe-ingredients" grocery={{
+      ...grocery,
+      issues: {
+        ...grocery.issues,
+        unmapped: [{ recipeId: "bread", recipeTitle: "Bread", displayText: "pinch of salt", quantity: 1, unit: "PINCH", batches: 1 }],
+      },
+    }} />);
+
+    expect(screen.getAllByText("$0.88")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(screen.queryByText("Known-cost subtotal")).toBeNull();
+    expect(screen.getByText("pinch of salt — Ingredient is not mapped.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit recipe ingredients" }).getAttribute("href")).toBe("/recipes/bread/edit#recipe-ingredients");
+  });
+
   it("keeps item prices unbroken and stacks them below details on small screens", () => {
     render(<GroceryListDisplay grocery={grocery} />);
 
