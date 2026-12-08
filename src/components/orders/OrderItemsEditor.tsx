@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { OrderEditorHeader, OrderSectionHeading } from "./OrderEditorHeader";
 import { OrderItemPicker } from "./OrderItemPicker";
 import {
   Select,
@@ -29,6 +30,7 @@ export function OrderItemsEditor({
   items,
   onChange,
 }: OrderItemsEditorProps) {
+  const headingId = useId();
   const nextRowKey = useRef(items.length);
   const [rowKeys, setRowKeys] = useState(() => items.map((_, index) => index));
 
@@ -50,30 +52,10 @@ export function OrderItemsEditor({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-foreground">
-          Recipes & batches
-        </h2>
-        <Button type="button" variant="secondary" size="sm" onClick={addRow} className="min-h-11">
-          {/* Lucide Plus */}
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="mr-1 h-3.5 w-3.5"
-            aria-hidden="true"
-          >
-            <path d="M12 5v14" />
-            <path d="M5 12h14" />
-          </svg>
-          Add recipe
-        </Button>
-      </div>
+    <section aria-labelledby={headingId} className="min-w-0 space-y-3 border-t border-border pt-6">
+      <OrderEditorHeader actionLabel="Add recipe" onAction={addRow}>
+        <OrderSectionHeading id={headingId}>Recipes &amp; batches</OrderSectionHeading>
+      </OrderEditorHeader>
 
       {items.length === 0 ? (
         <p className="text-body text-muted-foreground">
@@ -156,7 +138,7 @@ export function OrderItemsEditor({
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { OrderEditorHeader, OrderSectionHeading } from "./OrderEditorHeader";
 import { OrderItemPicker } from "./OrderItemPicker";
 import {
   formatMaterialUnit, formatMaterialUnitCost, materialLineCost, type MaterialUsage,
@@ -41,15 +42,9 @@ export function OrderMaterialsEditor({ options, items, onChange, onCreate }: Ord
   }
 
   return <section aria-labelledby={`${id}-heading`} className="min-w-0 space-y-3 border-t border-border pt-6">
-    <div className="flex items-center justify-between">
-      <h2 id={`${id}-heading`} className="text-sm font-medium text-foreground">Materials</h2>
-      <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={addRow}>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="mr-1 h-3.5 w-3.5" aria-hidden="true">
-          <path d="M12 5v14" /><path d="M5 12h14" />
-        </svg>
-        Add material
-      </Button>
-    </div>
+    <OrderEditorHeader actionLabel="Add material" onAction={addRow}>
+      <OrderSectionHeading id={`${id}-heading`}>Materials</OrderSectionHeading>
+    </OrderEditorHeader>
 
     <div className="space-y-2">
       {items.map((row, index) => {

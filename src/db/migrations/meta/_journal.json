@@ -141,6 +141,13 @@
       "when": 1796317858571,
       "tag": "0019_mcp_order_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796757778713,
+      "tag": "0020_customer_profiles",
+      "breakpoints": true
     }
   ]
 }
