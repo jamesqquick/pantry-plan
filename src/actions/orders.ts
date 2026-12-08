@@ -38,6 +38,7 @@ export const orders = {
           const user = requireUser(ctx);
           return createOrder(getDb(), user.id, input);
         }),
+        { redactCause: true },
       ),
   }),
 
@@ -52,6 +53,7 @@ export const orders = {
           const user = requireUser(ctx);
           return updateOrder(getDb(), user.id, { ...input, notes: input.notes ?? null });
         }),
+        { redactCause: true },
       ),
   }),
 

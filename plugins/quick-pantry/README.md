@@ -52,12 +52,19 @@ does not validate the complete OpenAI package.
 | `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe`, `create_ingredient`, `edit_ingredient`, `delete_ingredient` |
 | `orders:read` | `list_orders`, `get_order`, `get_order_grocery_list`, `list_materials`, `get_material` |
 | `orders:write` | `create_order`, `edit_order`, `delete_order`, `update_order_status`, `create_material`, `edit_material` |
+| `customers:read` | `search_customers`; also required with `orders:write` to attach a profile to an order |
+| `customers:write` | `create_customer`, `edit_customer` |
 | `offline_access` | Allows refresh tokens for the user's OAuth grant. |
 
 Existing order grants also apply to the materials catalog. Clients with
 `orders:read` can read catalog data; clients with `orders:write` can create
 and edit materials. Existing `orders:write` grants also allow editing and
 deleting saved orders.
+
+Customer profile permissions are separate. Existing OAuth connections must
+approve the requested customer permission before using the new tools. MCP keys
+can still work with orders but cannot access customer profile tools or attach
+profiles. Detaching a profile only requires `orders:write`.
 
 Search is limited to the connected account's recipes. Natural-language semantic
 search depends on the account's feature availability; title matching is the
@@ -70,8 +77,8 @@ an empty array clears them, and omitting the field leaves them unchanged.
 Recipe reads and edit results include the saved tag names.
 
 Order summaries omit customer contact and delivery details. The detail tool
-returns those fields when saved. Order creation saves a draft. The plugin can
-edit saved orders and permanently delete a specific order after confirmation.
+returns the saved order snapshot, not the live profile. Order creation saves a
+draft. The plugin can edit saved orders and permanently delete a specific order after confirmation.
 Use a status update to cancel an order and keep it on record. The plugin cannot
 delete recipes or make purchases. Saved order grocery lists and estimated costs
 are available with `get_order_grocery_list`. The tool reports missing prices and
@@ -88,7 +95,7 @@ keeps estimated costs separate from what the customer was charged.
 | Token endpoint authentication | `none` |
 | Authorization flow | Authorization code with PKCE `S256` |
 | Refresh | Refresh-token grant with `offline_access` |
-| Requested scopes | `recipes:read recipes:write orders:read orders:write offline_access` |
+| Base scopes | `recipes:read recipes:write orders:read orders:write offline_access` |
 
 The package relies on OAuth discovery for authorization and token endpoints.
 Apply the application's committed D1 migrations to the target database before
@@ -111,7 +118,7 @@ After deployment, check these public endpoints:
 
 | Endpoint | Expected result |
 | --- | --- |
-| `/.well-known/oauth-protected-resource/mcp` | Resource `https://quickpantry.app/mcp`, authorization server `https://quickpantry.app/api/auth`, and the five MCP scopes. |
+| `/.well-known/oauth-protected-resource/mcp` | Resource `https://quickpantry.app/mcp`, authorization server `https://quickpantry.app/api/auth`, and the six MCP scopes. |
 | `/.well-known/oauth-authorization-server/api/auth` | Matching issuer, authorization and token endpoints, PKCE `S256`, and token authentication method `none`; no registration endpoint. |
 | `/mcp` without a bearer token | `401` with a `WWW-Authenticate` challenge pointing at protected-resource metadata. |
 | `/privacy`, `/terms`, `/support` | Public pages identifying Quick Pantry and its publisher. |

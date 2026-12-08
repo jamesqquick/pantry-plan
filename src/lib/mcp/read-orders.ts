@@ -46,8 +46,11 @@ export async function getOrder(db: Db, userId: string, origin: string, orderId: 
     db.select({
       ...summaryColumns,
       notes: order.notes,
+      customerId: order.customerId,
       customerName: order.customerName,
       customerContact: order.customerContact,
+      customerPhone: order.customerPhone,
+      customerEmail: order.customerEmail,
       deliveryAddress: order.deliveryAddress,
     }).from(order).where(ownerFilter).limit(1),
     db.select({ recipeId: recipe.id, recipeTitle: recipe.title, batches: orderItem.batches })

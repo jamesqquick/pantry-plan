@@ -4,7 +4,7 @@ import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { oauthConnection, oauthRefreshToken, session, type Db } from "@/db";
-import { CHATGPT_CLIENT_ID, getOAuthUrls, LEGACY_MEAL_PLAN_SCOPE, MCP_GRANT_CLAIM, OAUTH_COMPATIBLE_SCOPES, OAUTH_SCOPES } from "./oauth-config";
+import { CHATGPT_CLIENT_ID, getOAuthUrls, LEGACY_MEAL_PLAN_SCOPE, MCP_BASE_SCOPES, MCP_GRANT_CLAIM, OAUTH_COMPATIBLE_SCOPES, OAUTH_SCOPES } from "./oauth-config";
 import { getOAuthGrantVersion } from "./oauth-connections";
 
 export { CHATGPT_CLIENT_ID, MCP_SCOPES, OAUTH_SCOPES, getOAuthUrls } from "./oauth-config";
@@ -53,7 +53,7 @@ export function createOAuthPlugins(baseURL: string, db: Db) {
       before: [{
         matcher: (ctx) => ctx.path === "/oauth2/authorize" && ctx.query?.client_id === CHATGPT_CLIENT_ID && ctx.query.scope === undefined,
         handler: createAuthMiddleware(async (ctx) => {
-          return { context: { query: { ...ctx.query, scope: OAUTH_SCOPES.join(" ") } } };
+          return { context: { query: { ...ctx.query, scope: [...MCP_BASE_SCOPES, "offline_access"].join(" ") } } };
         }),
       }, {
         matcher: (ctx) => ctx.path === "/oauth2/token" && ctx.body?.grant_type === "refresh_token",

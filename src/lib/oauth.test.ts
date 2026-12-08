@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { ingredient, material, mcpOrderRequest, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, order, orderItem, orderMaterial, plannedMeal, recipe, recipeIngredient, recipeSearchIndex, recipeTag, session, tag, user, verification } from "@/db";
@@ -214,7 +215,7 @@ describe("Quick Pantry OAuth", () => {
     expect(internal.status).toBe(404);
   });
 
-  it("uses the running Worker's scope list for ChatGPT connections that omit scope", async () => {
+  it("uses only the base scopes for ChatGPT connections that omit scope", async () => {
     const { db, auth, origin, admin, owner, authorization, approve, exchange } = await setup();
     expect(await db.query.oauthClient.findFirst()).toMatchObject({ scopes: null });
     await db.update(oauthClient).set({ scopes: JSON.stringify(["recipes:read", "offline_access"]) });
@@ -226,7 +227,7 @@ describe("Quick Pantry OAuth", () => {
     const response = await exchange(await approve(owner, request));
     expect(response.status).toBe(200);
     const token = await response.json() as Tokens;
-    expect(token.scope.split(" ").sort()).toEqual([...OAUTH_SCOPES].sort());
+    expect(token.scope.split(" ").sort()).toEqual(["offline_access", "orders:read", "orders:write", "recipes:read", "recipes:write"]);
   });
 
   it("advertises pre-registered public-client support without opening dynamic registration", async () => {
@@ -235,6 +236,7 @@ describe("Quick Pantry OAuth", () => {
     expect(metadata.token_endpoint_auth_methods_supported).toContain("none");
     expect(metadata.registration_endpoint).toBeUndefined();
     expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
+    expect(metadata.scopes_supported).toEqual(expect.arrayContaining(["customers:read", "customers:write"]));
     const registration = await post("/oauth2/register", { client_name: "Untrusted client", redirect_uris: [redirectUri], token_endpoint_auth_method: "none" });
     expect(registration.status).toBeGreaterThanOrEqual(400);
     expect(registration.status).toBeLessThan(500);
@@ -392,6 +394,9 @@ describe("Quick Pantry OAuth", () => {
       ["get_material", "orders:read", true, false, true, false],
       ["create_material", "orders:write", false, false, false, false],
       ["edit_material", "orders:write", false, true, false, false],
+      ["search_customers", "customers:read", true, false, true, false],
+      ["create_customer", "customers:write", false, false, false, false],
+      ["edit_customer", "customers:write", false, true, true, false],
     ] as const;
     expect(body).toMatchObject({ result: { tools: expected.map(([name, scope, readOnlyHint, destructiveHint, idempotentHint, openWorldHint]) => ({
       name,
@@ -404,6 +409,17 @@ describe("Quick Pantry OAuth", () => {
     })) } });
     const { tools } = (body as { result: { tools: { name: string; inputSchema: unknown }[] } }).result;
     expect(tools).toHaveLength(expected.length);
+    for (const name of ["create_order", "edit_order"]) {
+      const inputSchema = tools.find((tool) => tool.name === name)?.inputSchema;
+      expect(inputSchema).toMatchObject({ properties: { customerId: {
+        anyOf: [expect.objectContaining({ type: "string" }), { type: "null" }],
+        description: expect.stringContaining("customers:read"),
+      } } });
+      expect(inputSchema).not.toMatchObject({ required: expect.arrayContaining(["customerId"]) });
+    }
+    expect(tools.find(({ name }) => name === "search_customers")?.inputSchema).toMatchObject({
+      required: ["query"], properties: { limit: { type: "integer", minimum: 1, default: 10 } },
+    });
     const createInput = tools.find(({ name }) => name === "create_ingredient")?.inputSchema;
     const editInput = tools.find(({ name }) => name === "edit_ingredient")?.inputSchema;
     for (const inputSchema of [createInput, editInput]) {
@@ -457,6 +473,9 @@ describe("Quick Pantry OAuth", () => {
       ["get_material", "orders:read", { id: "example" }],
       ["create_material", "orders:write", { name: "Box", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 100 }],
       ["edit_material", "orders:write", { id: "example", name: "Box", category: "Boxes & containers", usageUnit: "each", packageQuantity: 1, packagePriceCents: 100 }],
+      ["search_customers", "customers:read", { query: "Unapproved" }],
+      ["create_customer", "customers:write", { name: "Unapproved" }],
+      ["edit_customer", "customers:write", { id: "example", name: "Unapproved" }],
     ] as const;
     for (const [name, scope, input] of calls) {
       const { response, body } = await mcp(tokens.access_token, "tools/call", { name, arguments: input });
@@ -949,6 +968,168 @@ describe("Quick Pantry OAuth", () => {
     }
     expect(await db.select().from(order)).toHaveLength(4);
     expect(await db.query.order.findFirst({ where: eq(order.id, "another-account") })).toMatchObject({ status: "READY" });
+  });
+
+  it("does not add customer permissions to existing OAuth tokens, refreshes, or keys", async () => {
+    const { auth, db, connect, callTool, refresh, owner, mcp, authorization, approve, exchange } = await setup();
+    const base = "orders:read orders:write offline_access";
+    const legacy = await connect(owner, base);
+    const key = await createMcpApiKey(db, owner.id, "Existing client");
+    for (const scope of ["customers:read", "customers:write"]) {
+      expect((await refresh(legacy.refresh_token, { scope: `${base} ${scope}` })).status).toBe(400);
+    }
+    const denied = await callTool(legacy.access_token, "search_customers", { query: "Sam" });
+    const requested = challengedScopes(denied.body);
+    expect(requested.split(" ").sort()).toEqual(["customers:read", "offline_access", "orders:read", "orders:write"]);
+    const request = await authorization({ scope: requested });
+    request.url.searchParams.delete("prompt");
+    const exchangeResponse = await exchange(await approve(owner, request));
+    expect(exchangeResponse.status).toBe(200);
+    const approved = await exchangeResponse.json() as Tokens;
+    const refreshed = await refresh(legacy.refresh_token);
+    expect(refreshed.status).toBe(200);
+    const rotated = await refreshed.json() as Tokens;
+    expect(rotated.scope.split(" ").sort()).toEqual(base.split(" ").sort());
+    for (const token of [legacy.access_token, rotated.access_token, key.token]) {
+      expect(challengedScopes((await callTool(token, "search_customers", { query: "Sam" })).body)).toContain("customers:read");
+      expect(challengedScopes((await callTool(token, "create_customer", { name: "Sam" })).body)).toContain("customers:write");
+      expect((await callTool(token, "list_orders", {})).body).toMatchObject({ result: { structuredContent: { orders: [] } } });
+    }
+    expect((await callTool(approved.access_token, "search_customers", { query: "Sam" })).body)
+      .toMatchObject({ result: { structuredContent: { customers: [], hasMore: false } } });
+    expect(challengedScopes((await callTool(approved.access_token, "edit_customer", { id: "unknown", name: "Sam" })).body))
+      .toContain("customers:write");
+    const invalidToken = await mcp(null, "tools/list");
+    expect(invalidToken.response.headers.get("www-authenticate")).not.toContain("customers:");
+    await expect(auth.api.verifyMcpAccessToken({ body: { token: rotated.access_token } })).resolves.toMatchObject({
+      scopes: base.split(" "), grantedScopes: expect.arrayContaining(["customers:read"]),
+    });
+  });
+
+  it("authorizes and exchanges both customer scopes after upgrading a persisted resource", async () => {
+    const { auth, sqlite, origin, authorization, approve, exchange, owner } = await setup();
+    const resource = getOAuthUrls(origin).resource;
+    const priorScopes = OAUTH_SCOPES.filter((scope) => !scope.startsWith("customers:"));
+    expect(sqlite.prepare("UPDATE oauthResource SET allowedScopes = ? WHERE identifier = ?")
+      .run(JSON.stringify(priorScopes), resource).changes).toBe(1);
+
+    const scope = "customers:read customers:write";
+    const before = await authorization({ scope });
+    const blocked = await auth.handler(new Request(before.url, { headers: { cookie: owner.cookie } }));
+    expect(new URL(blocked.headers.get("location")!, origin).searchParams.get("error")).toBe("invalid_scope");
+
+    // Only apply the new resource UPDATE; the test database already has the Customer schema.
+    const migration = readFileSync(new URL("../db/migrations/0020_customer_profiles.sql", import.meta.url), "utf8");
+    const resourceUpdate = migration.split("--> statement-breakpoint").find((sql) => sql.includes("UPDATE `oauthResource`"));
+    expect(resourceUpdate).toBeDefined();
+    sqlite.exec(resourceUpdate!);
+
+    const response = await exchange(await approve(owner, await authorization({ scope })));
+    expect(response.status).toBe(200);
+    const token = await response.json() as Tokens;
+    expect(token.scope).toBe(scope);
+    await expect(auth.api.verifyMcpAccessToken({ body: { token: token.access_token } })).resolves.toMatchObject({
+      scopes: scope.split(" "), grantedScopes: scope.split(" "),
+    });
+  });
+
+  it("creates, edits, and searches only the caller's profiles with strict inputs", async () => {
+    const { callTool, connect, owner, signUp } = await setup();
+    const other = await signUp("other-customer-owner@example.test");
+    const { access_token: writer } = await connect(owner, "customers:write");
+    const { access_token: otherToken } = await connect(other, "customers:read customers:write");
+    const input = { name: " Sam Public ", phone: " (202) 555-0101 ", email: " sam@example.test " };
+    const created = await callTool(writer, "create_customer", input);
+    expect(created.body).toMatchObject({ result: { structuredContent: {
+      id: expect.any(String), name: "Sam Public", phone: "(202) 555-0101", email: "sam@example.test",
+    } } });
+    const { id } = (created.body as { result: { structuredContent: { id: string } } }).result.structuredContent;
+    expect(challengedScopes((await callTool(writer, "search_customers", { query: "Sam" })).body)).toContain("customers:read");
+    const writeOnlyEdit = await callTool(writer, "edit_customer", { id, name: "Sam Updated" });
+    expect(writeOnlyEdit.body).toMatchObject({ result: { structuredContent: { id } } });
+    expect(JSON.stringify(writeOnlyEdit.body)).not.toMatch(/555-0101|sam@example\.test/);
+    expect((await callTool(otherToken, "search_customers", { query: "Sam" })).body)
+      .toMatchObject({ result: { structuredContent: { customers: [], hasMore: false } } });
+    const notFound = await callTool(otherToken, "edit_customer", { id: "missing", name: "Changed" });
+    expect((await callTool(otherToken, "edit_customer", { id, name: "Changed" })).body).toEqual(notFound.body);
+    expect(notFound.body).toMatchObject({ result: { isError: true, content: [{ text: "Customer not found." }] } });
+
+    const { access_token: token } = await connect(owner, "customers:read customers:write");
+    for (const [tool, args] of [
+      ["search_customers", { query: " " }], ["search_customers", { query: "Sam", limit: 0 }],
+      ["create_customer", { name: "Sam", userId: other.id }],
+      ["edit_customer", { id }], ["edit_customer", { id, email: "not-an-email" }],
+    ] as const) {
+      expect((await callTool(token, tool, args)).body).toMatchObject({
+        result: { isError: true, content: [{ text: expect.stringContaining("Input validation error") }] },
+      });
+    }
+    expect((await callTool(token, "search_customers", { query: "2025550101" })).body)
+      .toMatchObject({ result: { structuredContent: { customers: [{ id, name: "Sam Updated" }], hasMore: false } } });
+    expect((await callTool(token, "edit_customer", { id, phone: "  ", email: null })).body)
+      .toMatchObject({ result: { structuredContent: { id } } });
+    expect((await callTool(token, "search_customers", { query: "Sam Updated" })).body)
+      .toMatchObject({ result: { structuredContent: { customers: [{ id, name: "Sam Updated", phone: null, email: null }], hasMore: false } } });
+    await callTool(token, "create_customer", { name: "Sam Alt" });
+    expect((await callTool(token, "search_customers", { query: "Sam", limit: 1 })).body)
+      .toMatchObject({ result: { structuredContent: { customers: [{ name: "Sam Alt" }], hasMore: true } } });
+  });
+
+  it("requires both scopes to attach a profile and reads order snapshots without profile permissions", async () => {
+    const { db, connect, callTool, owner, signUp } = await setup();
+    const other = await signUp("other-order-customer@example.test");
+    const { access_token: ordersOnly } = await connect(owner, "orders:read orders:write");
+    const { access_token: customersOnly } = await connect(owner, "customers:read customers:write");
+    const { access_token: attachToken } = await connect(owner, "customers:read customers:write orders:read orders:write");
+    const { access_token: otherToken } = await connect(other, "customers:write");
+    const createProfile = async (token: string, name: string) => {
+      const { body } = await callTool(token, "create_customer", { name, phone: "202-555-0101", email: "original@example.test" });
+      expect(body).toMatchObject({ result: { structuredContent: { id: expect.any(String) } } });
+      return (body as { result: { structuredContent: { id: string } } }).result.structuredContent.id;
+    };
+    const customerId = await createProfile(attachToken, "Original name");
+    const foreignId = await createProfile(otherToken, "Private name");
+    await db.insert(recipe).values({ id: "profile-order-cookies", userId: owner.id, title: "Cookies" });
+    const input = { name: "Cookies", items: [{ recipeId: "profile-order-cookies", batches: 1 }] };
+    const createOrder = async (token: string, fields: Record<string, unknown>) => {
+      const { body } = await callTool(token, "create_order", { ...input, ...fields, requestId: crypto.randomUUID() });
+      return body;
+    };
+    expect(challengedScopes(await createOrder(ordersOnly, { customerId })).split(" ").sort())
+      .toEqual(["customers:read", "customers:write", "orders:read", "orders:write"]);
+    expect(challengedScopes(await createOrder(customersOnly, { customerId }))).toContain("orders:write");
+    expect(challengedScopes(await createOrder(otherToken, { customerId: foreignId })).split(" ").sort())
+      .toEqual(["customers:read", "customers:write", "orders:write"]);
+    const missing = await createOrder(attachToken, { customerId: "missing" });
+    expect(await createOrder(attachToken, { customerId: foreignId })).toEqual(missing);
+    expect(missing).toMatchObject({ result: { isError: true } });
+    expect(await createOrder(attachToken, { customerId, customerContact: "conflict" })).toMatchObject({ result: { isError: true } });
+    const linked = await createOrder(attachToken, { customerId });
+    expect(linked).toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
+    const { orderId } = (linked as { result: { structuredContent: { orderId: string } } }).result.structuredContent;
+    const edit = (token: string, fields: Record<string, unknown>) => callTool(token, "edit_order", { orderId, ...fields });
+    const read = () => callTool(ordersOnly, "get_order", { orderId });
+    expect(challengedScopes((await edit(ordersOnly, { customerId })).body)).toContain("customers:read");
+    expect(challengedScopes((await edit(customersOnly, { customerId })).body)).toContain("orders:write");
+    expect((await edit(attachToken, { customerId: foreignId })).body).toEqual((await edit(attachToken, { customerId: "missing" })).body);
+    expect((await callTool(attachToken, "edit_customer", { id: customerId, name: "Live name", phone: null, email: "live@example.test" })).body)
+      .toMatchObject({ result: { structuredContent: { id: customerId } } });
+    expect((await edit(ordersOnly, { notes: "New order notes" })).body).toMatchObject({ result: { structuredContent: { orderId } } });
+    expect((await read()).body).toMatchObject({ result: { structuredContent: {
+      customerId, customerName: "Original name", customerPhone: "202-555-0101", customerEmail: "original@example.test",
+    } } });
+    expect((await edit(ordersOnly, { customerId: null })).body).toMatchObject({ result: { structuredContent: { orderId } } });
+    expect((await read()).body).toMatchObject({ result: { structuredContent: {
+      customerId: null, customerName: null, customerContact: null, customerPhone: null, customerEmail: null,
+    } } });
+    expect((await edit(attachToken, { customerId })).body).toMatchObject({ result: { structuredContent: { orderId } } });
+    expect((await read()).body).toMatchObject({ result: { structuredContent: {
+      customerId, customerName: "Live name", customerPhone: null, customerEmail: "live@example.test",
+    } } });
+    expect((await edit(ordersOnly, { customerContact: "Legacy free text" })).body).toMatchObject({ result: { structuredContent: { orderId } } });
+    expect((await read()).body).toMatchObject({ result: { structuredContent: {
+      customerId: null, customerContact: "Legacy free text", customerEmail: null,
+    } } });
   });
 
   it("requires a new OAuth consent for order access", async () => {

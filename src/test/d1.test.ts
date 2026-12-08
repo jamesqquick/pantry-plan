@@ -72,8 +72,9 @@ it.each([
     expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'MutationOperation'").get())
       .toBeUndefined();
     expect(sqlite.prepare('SELECT * FROM "Order" ORDER BY id').all()).toEqual(
-      orders.map((row) => ({ ...row, totalCostCents: row.totalCostCents ?? 0 })),
+      orders.map((row) => ({ ...row, totalCostCents: row.totalCostCents ?? 0, customerId: null, customerPhone: null, customerEmail: null })),
     );
+    expect(sqlite.prepare("SELECT * FROM Customer").all()).toEqual([]);
     expect(sqlite.prepare("SELECT * FROM OrderItem ORDER BY id").all()).toEqual(items);
     expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {

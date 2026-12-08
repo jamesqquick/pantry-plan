@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { orderMaterialsSchema } from "@/features/materials/materials.schemas";
+import { customerIdSchema } from "@/features/customers/customers.schemas";
 import {
   ORDER_FULFILLMENT_METHODS,
   ORDER_STATUSES,
@@ -44,6 +45,7 @@ const optionalTime = z.preprocess(
 );
 
 const optionalOrderDetails = {
+  customerId: customerIdSchema.nullable().optional(),
   customerName: optionalText(MAX_CUSTOMER_NAME),
   customerContact: optionalText(MAX_CUSTOMER_CONTACT),
   dueDate: optionalDate,
