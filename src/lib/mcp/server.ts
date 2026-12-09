@@ -623,13 +623,13 @@ export function createServer(
     "get_order",
     toolConfig("get_order", "orders:read", {
       title: "Get customer order",
-      description: "Get one of your customer orders by ID, including its status, recipe batches, packaging materials, notes, and customer details saved on the order. Contact details are snapshots, not live customer profile data.",
+      description: "Get one of your orders by ID, including its status, recipe batches, packaging materials, and notes. Live customer details are included if you have customers:read and the order is linked to a customer.",
       inputSchema: getOrderToolSchema,
       outputSchema: orderDetailsOutputSchema,
       annotations: dataReadAnnotations,
     }),
     ({ orderId }) => runDataTool("orders:read", "Could not get the order.",
-      () => getOrder(db, userId, origin, orderId)),
+      () => getOrder(db, userId, origin, orderId, permissions.scopes.includes("customers:read"))),
   );
 
   server.registerTool(

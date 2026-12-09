@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import PageBackLink from "@/components/ui/PageBackLink.astro";
@@ -16,9 +16,9 @@ import { formatDollars } from "@/lib/money";
 import { renderMarkdownToHtml } from "@/features/markdown/render-markdown";
 import { sumOrderMaterialCosts } from "@/features/orders/order-cost-summary";
 import { loadOrderGrocery, orderGroceryItems } from "@/features/orders/order-grocery.server";
+import { getOrderWithCustomer } from "@/features/orders/order-customer.server";
 import {
   createDb,
-  order,
   orderMaterial,
 } from "@/db";
 
@@ -31,16 +31,11 @@ if (!id) return Astro.redirect("/orders");
 const db = createDb(env.DB);
 
 // Load order.
-const orderRows = await db
-  .select()
-  .from(order)
-  .where(and(eq(order.id, id), eq(order.userId, user.id)))
-  .limit(1);
-
-if (orderRows.length === 0) {
+const record = await getOrderWithCustomer(db, user.id, id);
+if (!record) {
   return new Response("Order not found", { status: 404 });
 }
-const o = orderRows[0]!;
+const { order: o, customer } = record;
 
 const orderItems = await orderGroceryItems(db, user.id, id);
 const items = orderItems.filter((item) => item.recipeTitle !== null);
@@ -101,20 +96,14 @@ const dueTimeLabel = formatDueTime(o.dueTime);
         <h2 id="order-customer-heading" class="font-display text-xl text-foreground">
           Customer
         </h2>
-        {o.customerName && (
-          <p class="mt-2 text-sm font-medium text-foreground">{o.customerName}</p>
-        )}
-        {!o.customerName && !o.customerContact && !o.customerPhone && !o.customerEmail && (
-          <p class="mt-2 text-sm text-muted-foreground">Customer not added</p>
-        )}
-        {o.customerId || o.customerPhone || o.customerEmail ? (
+        {customer ? (
           <>
-            {o.customerPhone && <p class="mt-1 break-words text-sm text-muted-foreground">{o.customerPhone}</p>}
-            {o.customerEmail && <p class="mt-1 break-words text-sm text-muted-foreground">{o.customerEmail}</p>}
-            <p class="mt-2 text-xs text-muted-foreground">Details saved on this order</p>
+            <p class="mt-2 text-sm font-medium text-foreground">{customer.name}</p>
+            {customer.phone && <p class="mt-1 break-words text-sm text-muted-foreground">{customer.phone}</p>}
+            {customer.email && <p class="mt-1 break-words text-sm text-muted-foreground">{customer.email}</p>}
           </>
-        ) : o.customerContact && (
-          <p class="mt-1 break-words text-sm text-muted-foreground">{o.customerContact}</p>
+        ) : (
+          <p class="mt-2 text-sm text-muted-foreground">Customer not added</p>
         )}
       </section>
 

@@ -10,7 +10,7 @@ export const MCP_GRANT_CLAIM = "https://quickpantry.app/oauth/grant";
 export const OAUTH_SCOPE_LABELS: Record<string, string> = {
   "recipes:read": "Search and read your saved recipes and ingredient catalog.",
   "recipes:write": "Create, edit, and import recipes; create, edit, and delete custom ingredients in your account.",
-  "orders:read": "Read your materials catalog and customer orders, including contact and delivery details, grocery lists, and cost estimates.",
+  "orders:read": "Read your materials catalog and customer orders, including delivery details, grocery lists, and cost estimates.",
   "orders:write": "Create, edit, and delete customer orders, update order status, and create or edit catalog materials.",
   "customers:read": "Search your customer profiles, including names, phone numbers, and email addresses. With order write access, attach saved profiles to orders.",
   "customers:write": "Create and edit customer profiles, including names, phone numbers, and email addresses.",

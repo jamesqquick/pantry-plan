@@ -2,10 +2,11 @@
 import PageHeader from "@/components/ui/PageHeader.astro";
 import PageBackLink from "@/components/ui/PageBackLink.astro";
 import { env } from "cloudflare:workers";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import OrderForm from "@/components/orders/OrderForm";
-import { createDb, material, order, orderItem, orderMaterial, recipe } from "@/db";
+import { createDb, material, orderItem, orderMaterial, recipe } from "@/db";
+import { getOrderWithCustomer } from "@/features/orders/order-customer.server";
 import { loadOwnedOrderRecipeData } from "@/lib/grocery/recipes";
 
 export const prerender = false;
@@ -17,16 +18,11 @@ if (!id) return Astro.redirect("/orders");
 const db = createDb(env.DB);
 
 // Load order.
-const orderRows = await db
-  .select()
-  .from(order)
-  .where(and(eq(order.id, id), eq(order.userId, user.id)))
-  .limit(1);
-
-if (orderRows.length === 0) {
+const record = await getOrderWithCustomer(db, user.id, id);
+if (!record) {
   return new Response("Order not found", { status: 404 });
 }
-const o = orderRows[0]!;
+const { order: o, customer } = record;
 
 // Load existing items + recipe options in parallel.
 const [existingItems, recipes, materials, savedMaterials] = await Promise.all([
@@ -73,11 +69,7 @@ const recipeOptions = recipes.map((item) => ({
       initialName={o.name ?? ""}
       initialNotes={o.notes ?? ""}
       initialTotalCostCents={o.totalCostCents}
-      initialCustomerName={o.customerName ?? ""}
-      initialCustomerContact={o.customerContact ?? ""}
-      initialCustomerId={o.customerId}
-      initialCustomerPhone={o.customerPhone}
-      initialCustomerEmail={o.customerEmail}
+      initialCustomer={customer}
       initialDueDate={o.dueDate ?? ""}
       initialDueTime={o.dueTime ?? ""}
       initialFulfillmentMethod={o.fulfillmentMethod}

@@ -20,8 +20,7 @@ describe("order schemas", () => {
     const result = orderCreateSchema.parse({
       name: "  Birthday cookies  ",
       totalCostCents: 2000,
-      customerName: "  Sarah Morgan  ",
-      customerContact: "  sarah@example.com  ",
+      customerId: "  customer-123  ",
       dueDate: "2026-10-24",
       dueTime: "14:00",
       fulfillmentMethod: "DELIVERY",
@@ -32,8 +31,7 @@ describe("order schemas", () => {
 
     expect(result).toMatchObject({
       name: "Birthday cookies",
-      customerName: "Sarah Morgan",
-      customerContact: "sarah@example.com",
+      customerId: "customer-123",
       dueDate: "2026-10-24",
       dueTime: "14:00",
       fulfillmentMethod: "DELIVERY",
@@ -46,16 +44,12 @@ describe("order schemas", () => {
     const result = orderCreateSchema.parse({
       name: "Order",
       totalCostCents: 0,
-      customerName: "   ",
-      customerContact: "",
       dueDate: "",
       dueTime: "",
       deliveryAddress: "",
       items: [item],
     });
 
-    expect(result.customerName).toBeNull();
-    expect(result.customerContact).toBeNull();
     expect(result.dueDate).toBeNull();
     expect(result.dueTime).toBeNull();
     expect(result.deliveryAddress).toBeNull();
@@ -84,13 +78,13 @@ describe("order schemas", () => {
       id: "order-123",
       name: "Order",
       totalCostCents: 0,
-      customerName: "Taylor",
+      customerId: "customer-123",
       fulfillmentMethod: "PICKUP",
       status: "COMPLETED",
       items: [item],
     })).toMatchObject({
       id: "order-123",
-      customerName: "Taylor",
+      customerId: "customer-123",
       fulfillmentMethod: "PICKUP",
       status: "COMPLETED",
     });

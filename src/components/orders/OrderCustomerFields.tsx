@@ -11,15 +11,8 @@ import { OrderSummaryCard, OrderSummaryRow, OrderSummaryRows } from "./OrderSumm
 
 interface OrderCustomerFieldsProps {
   customer: CustomerProfile | null;
-  initialCustomer: CustomerProfile | null;
   onChange: (customer: CustomerProfile | null) => void;
   disabled: boolean;
-  legacy?: {
-    name: string;
-    contact: string;
-    onNameChange: (name: string) => void;
-    onContactChange: (contact: string) => void;
-  };
 }
 
 type SearchResult = { query: string } & (
@@ -28,9 +21,8 @@ type SearchResult = { query: string } & (
 );
 
 const SEARCH_ERROR = "Couldn't search customers. Try again.";
-const labelClass = "mb-1 block text-sm font-medium text-foreground";
 
-export function OrderCustomerFields({ customer, initialCustomer, onChange, disabled, legacy }: OrderCustomerFieldsProps) {
+export function OrderCustomerFields({ customer, onChange, disabled }: OrderCustomerFieldsProps) {
   const [search, setSearch] = useState("");
   const [result, setResult] = useState<SearchResult | null>(null);
   const [retry, setRetry] = useState(0);
@@ -46,8 +38,6 @@ export function OrderCustomerFields({ customer, initialCustomer, onChange, disab
   const hasMore = currentResult && "customers" in currentResult && currentResult.hasMore;
   const expanded = open && !disabled;
   const activeOption = expanded && matches[highlightedIndex] ? `${listboxId}-${highlightedIndex}` : undefined;
-  const usesSnapshot = initialCustomer !== null && customer?.id === initialCustomer.id;
-  const displayedCustomer = usesSnapshot ? initialCustomer : customer;
 
   useEffect(() => {
     if (!query) return;
@@ -194,9 +184,9 @@ export function OrderCustomerFields({ customer, initialCustomer, onChange, disab
         </div>
       </div>
 
-      {displayedCustomer && (
+      {customer && (
         <OrderSummaryCard
-          title={displayedCustomer.name}
+          title={customer.name}
           heading="h3"
           actions={
             <div className="flex flex-wrap gap-2">
@@ -206,32 +196,15 @@ export function OrderCustomerFields({ customer, initialCustomer, onChange, disab
           }
         >
           <OrderSummaryRows>
-            <OrderSummaryRow variant="contact" label="Phone">{displayedCustomer.phone}</OrderSummaryRow>
-            <OrderSummaryRow variant="contact" label="Email">{displayedCustomer.email}</OrderSummaryRow>
+            <OrderSummaryRow variant="contact" label="Phone">{customer.phone}</OrderSummaryRow>
+            <OrderSummaryRow variant="contact" label="Email">{customer.email}</OrderSummaryRow>
           </OrderSummaryRows>
         </OrderSummaryCard>
-      )}
-
-      {legacy && !customer && (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">These details are saved only on this order. Selecting a saved customer replaces them when you save the order.</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="order-legacy-customer-name" className={labelClass}>Customer name</label>
-              <Input id="order-legacy-customer-name" maxLength={200} value={legacy.name} onChange={(event) => legacy.onNameChange(event.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="order-legacy-customer-contact" className={labelClass}>Phone or email</label>
-              <Input id="order-legacy-customer-contact" maxLength={254} value={legacy.contact} onChange={(event) => legacy.onContactChange(event.target.value)} />
-            </div>
-          </div>
-        </div>
       )}
 
       {editor && (
         <CustomerProfileDialog
           customerId={editor === "edit" ? customer?.id : undefined}
-          usesSnapshot={editor === "edit" && usesSnapshot}
           onClose={() => setEditor(null)}
           onCloseFocus={() => {
             (editorReturnFocus.current ?? searchRef.current)?.focus();
