@@ -62,7 +62,8 @@ const labels: MaterialOption = {
   packagePriceCents: 625, packageQuantity: 500, supplier: "Shop", productUrl: "https://shop.example.com/labels",
 };
 
-const sarah = { id: "sarah-id", name: "Sarah Morgan", email: "sarah@example.com", phone: "(555) 555-0100" };
+const sarah = { id: "sarah-id", name: "Sarah Morgan", email: "sarah@example.com", phone: "(555) 555-0100", deliveryAddress: null };
+const sarahWithAddress = { ...sarah, deliveryAddress: "10 Sample St\nApt 2" };
 const linkedProps = {
   ...editProps,
   initialCustomer: sarah,
@@ -97,7 +98,7 @@ describe("OrderForm customer profiles", () => {
     const dialog = within(screen.getByRole("dialog", { name: "New customer" }));
     expect(dialog.getByRole("button", { name: "Save customer" })).toBeTruthy();
     expectRequired(dialog.getByRole<HTMLInputElement>("textbox", { name: "Customer name" }));
-    for (const name of ["Phone", "Email"]) {
+    for (const name of ["Phone", "Email", "Default delivery address"]) {
       const field = dialog.getByRole<HTMLInputElement>("textbox", { name });
       expect(field.required).toBe(false);
       expect(field.labels?.[0]?.textContent).toBe(name);
@@ -225,6 +226,47 @@ describe("OrderForm customer profiles", () => {
     expect(payload).not.toHaveProperty("customerId");
     expect(payload).not.toHaveProperty("customerName");
     expect(payload).not.toHaveProperty("customerContact");
+  });
+
+  it.each([false, true])("uses the customer default until an order address is edited (override: %s)", async (override) => {
+    vi.mocked(actions.customers.search).mockResolvedValueOnce({ data: { customers: [sarahWithAddress], hasMore: false }, error: undefined });
+    vi.mocked(actions.orders.create).mockResolvedValue(orderPreviewResponse);
+    const user = userEvent.setup();
+    render(<OrderForm mode="create" recipeOptions={editProps.recipeOptions} />);
+    await user.click(screen.getByRole("radio", { name: /Delivery/ }));
+    const address = screen.getByRole("textbox", { name: "Delivery address" });
+    await user.type(screen.getByRole("combobox", { name: "Customer" }), "Sarah");
+    await user.click(await screen.findByRole("option", { name: /Sarah Morgan/ }));
+    expect(address).toHaveProperty("value", sarahWithAddress.deliveryAddress);
+    if (override) await user.clear(address);
+    await user.click(screen.getByRole("radio", { name: /Pickup/ }));
+    expect(screen.queryByRole("textbox", { name: "Delivery address" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: /Delivery/ }));
+    await user.click(screen.getByRole("combobox", { name: "Recipe 1" }));
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Create order" }));
+    expect(actions.orders.create).toHaveBeenCalledWith(expect.objectContaining({
+      customerId: sarah.id, fulfillmentMethod: "DELIVERY", deliveryAddress: override ? "" : sarahWithAddress.deliveryAddress,
+    }));
+  });
+
+  it("saves a customer address edit without replacing an existing order address", async () => {
+    vi.mocked(actions.customers.get).mockResolvedValueOnce({ data: sarahWithAddress, error: undefined });
+    vi.mocked(actions.customers.update).mockResolvedValueOnce({ data: sarah, error: undefined });
+    vi.mocked(actions.orders.update).mockResolvedValue(orderPreviewResponse);
+    const user = userEvent.setup();
+    render(<OrderForm {...linkedProps} initialCustomer={sarahWithAddress} initialFulfillmentMethod="DELIVERY" initialDeliveryAddress="99 Order St" />);
+    await user.click(screen.getByRole("button", { name: "Edit customer" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit customer" }));
+    const address = await dialog.findByRole("textbox", { name: "Default delivery address" });
+    expect(address).toHaveProperty("value", sarahWithAddress.deliveryAddress);
+    await user.clear(address);
+    await user.click(dialog.getByRole("button", { name: "Save customer" }));
+    expect(actions.customers.update).toHaveBeenCalledWith({ id: sarah.id, deliveryAddress: "" });
+    expect(actions.orders.update).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Delivery address" })).toHaveProperty("value", "99 Order St");
+    await user.click(screen.getByRole("button", { name: "Save order" }));
+    expect(actions.orders.update).toHaveBeenCalledWith(expect.objectContaining({ deliveryAddress: "99 Order St" }));
   });
 
   it("clears a linked customer explicitly", async () => {

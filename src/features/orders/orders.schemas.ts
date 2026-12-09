@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { orderMaterialsSchema } from "@/features/materials/materials.schemas";
-import { customerIdSchema } from "@/features/customers/customers.schemas";
+import { customerIdSchema, MAX_DELIVERY_ADDRESS } from "@/features/customers/customers.schemas";
 import {
   ORDER_FULFILLMENT_METHODS,
   ORDER_STATUSES,
@@ -12,7 +12,6 @@ export const ORDER_ITEM_BATCH_VALUES = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as c
 const MAX_ORDER_NAME = 200;
 const MAX_ORDER_NOTES = 5_000;
 const MAX_ORDER_ITEMS = 500;
-const MAX_DELIVERY_ADDRESS = 1_000;
 
 const optionalText = (max: number) =>
   z

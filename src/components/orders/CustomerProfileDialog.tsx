@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { FormLabel } from "@/components/ui/FormLabel";
 import { Input } from "@/components/ui/Input";
-import type { CustomerProfile } from "@/features/customers/customers.schemas";
+import { Textarea } from "@/components/ui/Textarea";
+import { MAX_DELIVERY_ADDRESS, type CustomerProfile } from "@/features/customers/customers.schemas";
 import { getSafeActionErrorMessage } from "@/lib/safe-action-error";
 
 interface CustomerProfileDialogProps {
@@ -14,7 +15,7 @@ interface CustomerProfileDialogProps {
   onSaved: (profile: CustomerProfile) => void;
 }
 
-const blankDraft = { name: "", phone: "", email: "" };
+const blankDraft = { name: "", phone: "", email: "", deliveryAddress: "" };
 const LOAD_ERROR = "Couldn't load this customer. Try again.";
 const SAVE_ERROR = "Couldn't save this customer. Try again.";
 
@@ -30,6 +31,7 @@ export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSav
     ...(draft.name.trim() !== original.name ? { name: draft.name.trim() } : {}),
     ...(draft.phone.trim() !== original.phone ? { phone: draft.phone.trim() } : {}),
     ...(draft.email.trim() !== original.email ? { email: draft.email.trim() } : {}),
+    ...(draft.deliveryAddress.trim() !== original.deliveryAddress ? { deliveryAddress: draft.deliveryAddress.trim() } : {}),
   } : null;
   const unchanged = changes !== null && Object.keys(changes).length === 0;
 
@@ -41,7 +43,7 @@ export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSav
         const { data, error } = await actions.customers.get({ id });
         if (!active) return;
         if (data) {
-          const values = { name: data.name, phone: data.phone ?? "", email: data.email ?? "" };
+          const values = { name: data.name, phone: data.phone ?? "", email: data.email ?? "", deliveryAddress: data.deliveryAddress ?? "" };
           setDraft(values);
           setOriginal(values);
         } else {
@@ -67,12 +69,13 @@ export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSav
     }
     const phone = draft.phone.trim();
     const email = draft.email.trim();
+    const deliveryAddress = draft.deliveryAddress.trim();
     setSaving(true);
     setSaveError(null);
     try {
       const { data, error } = customerId
         ? await actions.customers.update({ id: customerId, ...changes })
-        : await actions.customers.create({ name, ...(phone ? { phone } : {}), ...(email ? { email } : {}) });
+        : await actions.customers.create({ name, ...(phone ? { phone } : {}), ...(email ? { email } : {}), ...(deliveryAddress ? { deliveryAddress } : {}) });
       if (data) onSaved(data);
       else setSaveError(getSafeActionErrorMessage(error, SAVE_ERROR));
     } catch {
@@ -85,7 +88,7 @@ export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSav
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent
-        className="w-[calc(100%-2rem)]"
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto"
         onOpenAutoFocus={(event) => {
           if (customerId) {
             event.preventDefault();
@@ -98,7 +101,7 @@ export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSav
           {customerId ? "Edit customer" : "New customer"}
         </DialogTitle>
         <DialogDescription className="mt-2 text-sm text-muted-foreground">
-          {customerId ? "Changes are saved immediately and appear on all orders linked to this customer." :
+          {customerId ? "Name, phone, and email updates appear on linked orders. The saved delivery address is only used to prefill new orders." :
               "The customer is saved immediately. Save the order to link them to it."}
         </DialogDescription>
 
@@ -123,6 +126,10 @@ export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSav
             <div>
               <FormLabel htmlFor="customer-profile-email">Email</FormLabel>
               <Input id="customer-profile-email" type="email" autoComplete="email" maxLength={254} disabled={saving} value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} />
+            </div>
+            <div>
+              <FormLabel htmlFor="customer-profile-delivery-address">Default delivery address</FormLabel>
+              <Textarea id="customer-profile-delivery-address" autoComplete="section-customer shipping street-address" maxLength={MAX_DELIVERY_ADDRESS} rows={2} disabled={saving} value={draft.deliveryAddress} onChange={(event) => setDraft({ ...draft, deliveryAddress: event.target.value })} />
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={saving || unchanged}>{saving ? "Saving…" : "Save customer"}</Button>

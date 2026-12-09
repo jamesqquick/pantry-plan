@@ -198,6 +198,9 @@ export function OrderCustomerFields({ customer, onChange, disabled }: OrderCusto
           <OrderSummaryRows>
             <OrderSummaryRow variant="contact" label="Phone">{customer.phone}</OrderSummaryRow>
             <OrderSummaryRow variant="contact" label="Email">{customer.email}</OrderSummaryRow>
+            {customer.deliveryAddress && <OrderSummaryRow variant="contact" label="Default delivery address">
+              <span className="whitespace-pre-wrap">{customer.deliveryAddress}</span>
+            </OrderSummaryRow>}
           </OrderSummaryRows>
         </OrderSummaryCard>
       )}
