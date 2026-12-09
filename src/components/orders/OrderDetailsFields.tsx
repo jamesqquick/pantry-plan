@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/Input";
 import { FormLabel } from "@/components/ui/FormLabel";
 import { Textarea } from "@/components/ui/Textarea";
 import { OrderSectionHeading } from "./OrderEditorHeader";
+import { MAX_DELIVERY_ADDRESS } from "@/features/customers/customers.schemas";
 import {
   ORDER_FULFILLMENT_METHODS,
   ORDER_STATUS_LABELS,
@@ -163,7 +164,7 @@ export function OrderDetailsFields({
               autoComplete="street-address"
               value={details.deliveryAddress}
               onChange={(event) => onDetailsChange({ deliveryAddress: event.target.value })}
-              maxLength={1_000}
+              maxLength={MAX_DELIVERY_ADDRESS}
               rows={2}
               placeholder="Street address, apartment, city, and postal code"
             />

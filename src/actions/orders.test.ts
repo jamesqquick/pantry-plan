@@ -55,7 +55,7 @@ function savedTotal(id: string) {
 }
 
 describe("saved customers", () => {
-  const create = (input: { name: string; phone?: string; email?: string }, userId = "cook") =>
+  const create = (input: { name: string; phone?: string; email?: string; deliveryAddress?: string }, userId = "cook") =>
     customers.create.orThrow.call(context(userId), input);
   const search = (query: string, limit?: number) => customers.search.orThrow.call(context(), { query, limit });
 
@@ -77,6 +77,26 @@ describe("saved customers", () => {
     expect(await search("élodie", 1)).toEqual({ customers: [match], hasMore: true });
     expect(await search("élodie")).toEqual({ customers: [match, other], hasMore: false });
     await expect(search("  ")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("sets and clears a default delivery address without changing the order address", async () => {
+    const saved = await create({ name: "Sarah", deliveryAddress: "  10 Sample St\nApt 2  " });
+    expect(saved.deliveryAddress).toBe("10 Sample St\nApt 2");
+    expect(await search("Sarah")).toEqual({ customers: [saved], hasMore: false });
+    expect(await search("Sample St")).toEqual({ customers: [], hasMore: false });
+    expect(await create({ name: "No address" })).toMatchObject({ deliveryAddress: null });
+    await expect(create({ name: "Too long", deliveryAddress: "a".repeat(1001) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const { id } = await orders.create.orThrow.call(context(), {
+      name: "Delivery", customerId: saved.id, fulfillmentMethod: "DELIVERY", deliveryAddress: "99 Order St", items,
+    });
+    const update = (deliveryAddress: string, userId = "cook") =>
+      customers.update.orThrow.call(context(userId), { id: saved.id, deliveryAddress });
+    await expect(update("20 Sample St", "other")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await update("20 Sample St")).toMatchObject({ deliveryAddress: "20 Sample St" });
+    expect(await getOrderWithCustomer(test.db, "cook", id)).toMatchObject({
+      customer: { deliveryAddress: "20 Sample St" }, order: { deliveryAddress: "99 Order St" },
+    });
+    expect(await update("  ")).toMatchObject({ deliveryAddress: null });
   });
 
   it("restricts viewing, editing and attaching profiles to their owner", async () => {

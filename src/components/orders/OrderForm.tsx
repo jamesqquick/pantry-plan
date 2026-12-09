@@ -88,14 +88,15 @@ export default function OrderForm(props: OrderFormProps) {
   const [customer, setCustomer] = useState<CustomerProfile | null>(initialCustomer);
   const [name, setName] = useState(isEdit ? props.initialName : defaultOrderName());
   const [notes, setNotes] = useState(isEdit ? props.initialNotes : "");
-  const [details, setDetails] = useState<OrderDetailsFormValues>({
+  const [addressOverride, setAddressOverride] = useState(isEdit ? props.initialDeliveryAddress : null);
+  const deliveryAddress = addressOverride ?? customer?.deliveryAddress ?? "";
+  const [details, setDetails] = useState<Omit<OrderDetailsFormValues, "deliveryAddress">>({
     totalCost: isEdit && props.initialTotalCostCents != null
       ? centsToDollarsInput(props.initialTotalCostCents)
       : "0",
     dueDate: isEdit ? props.initialDueDate : defaultDueDate(),
     dueTime: isEdit ? props.initialDueTime : "09:00",
     fulfillmentMethod: isEdit ? props.initialFulfillmentMethod : "PICKUP",
-    deliveryAddress: isEdit ? props.initialDeliveryAddress : "",
     status: isEdit ? props.initialStatus : "DRAFT",
   });
   const [items, setItems] = useState<OrderItemRow[]>(
@@ -177,7 +178,7 @@ export default function OrderForm(props: OrderFormProps) {
       dueTime: details.dueTime,
       fulfillmentMethod: details.fulfillmentMethod,
       deliveryAddress:
-        details.fulfillmentMethod === "DELIVERY" ? details.deliveryAddress : "",
+        details.fulfillmentMethod === "DELIVERY" ? deliveryAddress : "",
       items: validItems.map((i) => ({ recipeId: i.recipeId, batches: i.batches })),
       materials: materialValidation.data,
     };
@@ -235,8 +236,11 @@ export default function OrderForm(props: OrderFormProps) {
       <OrderDetailsFields
         name={name}
         onNameChange={setName}
-        details={details}
-        onDetailsChange={(patch) => setDetails((previous) => ({ ...previous, ...patch }))}
+        details={{ ...details, deliveryAddress }}
+        onDetailsChange={({ deliveryAddress, ...patch }) => {
+          if (deliveryAddress !== undefined) setAddressOverride(deliveryAddress);
+          setDetails((previous) => ({ ...previous, ...patch }));
+        }}
         customerFields={
           <OrderCustomerFields
             customer={customer}

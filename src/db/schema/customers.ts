@@ -10,4 +10,5 @@ export const customer = sqliteTable("Customer", {
   phone: text("phone"),
   phoneDigits: text("phoneDigits"),
   email: text("email"),
+  deliveryAddress: text("deliveryAddress"),
 }, (t) => [index("Customer_userId_searchName_id_idx").on(t.userId, t.searchName, t.id)]);

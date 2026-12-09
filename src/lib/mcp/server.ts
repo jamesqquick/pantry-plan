@@ -3,7 +3,7 @@ import { McpServer, type Tool, type ToolAnnotations } from "@modelcontextprotoco
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { user, type Db } from "@/db";
-import { customerCreateSchema, customerProfileSchema, customerSearchSchema, customerUpdateSchema } from "@/features/customers/customers.schemas";
+import { customerContactCreateSchema, customerContactSchema, customerContactUpdateSchema, customerSearchSchema } from "@/features/customers/customers.schemas";
 import { createCustomer, CustomerNotFoundError, searchCustomers, updateCustomer } from "@/features/customers/customers.server";
 import { saveImportedRecipeTextOnlySchema } from "@/features/import/import.schemas";
 import {
@@ -771,10 +771,13 @@ export function createServer(
       title: "Search customer profiles",
       description: "Search your saved customer profiles by name, phone, or email. If hasMore is true, narrow the query. If multiple profiles could match, never guess. Ask the user to confirm the right profile before editing it or attaching it to an order.",
       inputSchema: customerSearchSchema,
-      outputSchema: z.strictObject({ customers: z.array(customerProfileSchema), hasMore: z.boolean() }),
+      outputSchema: z.strictObject({ customers: z.array(customerContactSchema), hasMore: z.boolean() }),
       annotations: dataReadAnnotations,
     }),
-    (input) => runDataTool("customers:read", "Could not search for customers.", () => searchCustomers(db, userId, input)),
+    (input) => runDataTool("customers:read", "Could not search for customers.", async () => {
+      const { customers, hasMore } = await searchCustomers(db, userId, input);
+      return { customers: customers.map(({ id, name, phone, email }) => ({ id, name, phone, email })), hasMore };
+    }),
   );
 
   server.registerTool(
@@ -782,11 +785,14 @@ export function createServer(
     toolConfig("create_customer", "customers:write", {
       title: "Create customer profile",
       description: "Save a customer profile with a name and optional phone and email. Search first if you have customers:read to avoid duplicates. This does not attach the profile to an order.",
-      inputSchema: customerCreateSchema,
-      outputSchema: customerProfileSchema,
+      inputSchema: customerContactCreateSchema,
+      outputSchema: customerContactSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     }),
-    (input) => runDataTool("customers:write", "Could not create the customer.", () => createCustomer(db, userId, input)),
+    (input) => runDataTool("customers:write", "Could not create the customer.", async () => {
+      const { id, name, phone, email } = await createCustomer(db, userId, input);
+      return { id, name, phone, email };
+    }),
   );
 
   server.registerTool(
@@ -794,8 +800,8 @@ export function createServer(
     toolConfig("edit_customer", "customers:write", {
       title: "Edit customer profile",
       description: "Edit one of your customer profiles by ID. Omit fields to keep them. Pass null or a blank string to clear a phone number or email address. This does not change contact details saved on existing orders.",
-      inputSchema: customerUpdateSchema,
-      outputSchema: customerProfileSchema.pick({ id: true }),
+      inputSchema: customerContactUpdateSchema,
+      outputSchema: customerContactSchema.pick({ id: true }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     }),
     (input) => runDataTool("customers:write", "Could not edit the customer.", async () => {

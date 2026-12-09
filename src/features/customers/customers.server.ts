@@ -10,7 +10,13 @@ export class CustomerNotFoundError extends Error {
   }
 }
 
-const profile = { id: customer.id, name: customer.name, phone: customer.phone, email: customer.email };
+export const customerProfileColumns = {
+  id: customer.id,
+  name: customer.name,
+  phone: customer.phone,
+  email: customer.email,
+  deliveryAddress: customer.deliveryAddress,
+};
 const foldName = (name: string) => name.normalize("NFC").toLowerCase();
 const digits = (phone: string) => phone.replace(/[^0-9]/g, "");
 const ownedCustomer = (userId: string, id: string) => and(eq(customer.userId, userId), eq(customer.id, id));
@@ -18,7 +24,7 @@ const ownedCustomer = (userId: string, id: string) => and(eq(customer.userId, us
 export async function searchCustomers(db: Db, userId: string, { query, limit }: z.infer<typeof customerSearchSchema>) {
   const text = foldName(query);
   const phone = /^[0-9+().\s-]+$/.test(query) ? digits(query) : "";
-  const rows = await db.select(profile).from(customer).where(and(eq(customer.userId, userId), or(
+  const rows = await db.select(customerProfileColumns).from(customer).where(and(eq(customer.userId, userId), or(
     sql`instr(${customer.searchName}, ${text}) > 0`,
     sql`instr(lower(${customer.email}), ${text}) > 0`,
     sql`instr(${customer.phone}, ${query}) > 0`,
@@ -28,7 +34,7 @@ export async function searchCustomers(db: Db, userId: string, { query, limit }: 
 }
 
 export async function getCustomer(db: Db, userId: string, id: string) {
-  const saved = await db.select(profile).from(customer).where(ownedCustomer(userId, id)).get();
+  const saved = await db.select(customerProfileColumns).from(customer).where(ownedCustomer(userId, id)).get();
   if (!saved) throw new CustomerNotFoundError();
   return saved;
 }
@@ -39,7 +45,7 @@ export async function createCustomer(db: Db, userId: string, input: z.infer<type
     userId,
     searchName: foldName(input.name),
     phoneDigits: input.phone ? digits(input.phone) : null,
-  }).returning(profile);
+  }).returning(customerProfileColumns);
   return saved!;
 }
 
@@ -48,7 +54,7 @@ export async function updateCustomer(db: Db, userId: string, { id, ...patch }: z
     ...patch,
     searchName: patch.name === undefined ? undefined : foldName(patch.name),
     phoneDigits: patch.phone === undefined ? undefined : patch.phone === null ? null : digits(patch.phone),
-  }).where(ownedCustomer(userId, id)).returning(profile);
+  }).where(ownedCustomer(userId, id)).returning(customerProfileColumns);
   if (!saved) throw new CustomerNotFoundError();
   return saved;
 }
