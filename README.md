@@ -271,6 +271,17 @@ account can open Expenses and that a second account can't open it from navigatio
 or a direct link. Disabling the flag with its default set to `false` hides
 Expenses and blocks its actions without deleting saved expenses.
 
+#### Private receipts and CSV downloads
+
+Receipt uploads use the dedicated `EXPENSE_RECEIPTS` R2 binding:
+`quickpantry-expense-receipts` in production and
+`quickpantry-expense-receipts-preview` for Worker Previews. Create both buckets
+separately before deploying, and keep them private: do not enable `r2.dev` access
+or attach a public custom domain. The hourly `0 * * * *` scheduled handler
+retries queued object deletion and removes unattached objects older than 24 hours.
+Deleting a receipt, expense, or account removes its D1 attachment first, so the
+owner-only download route stops serving it while storage cleanup retries.
+
 ### Recipe display photos
 
 Manual and imported recipe editors can upload a JPEG, PNG, or WebP display photo

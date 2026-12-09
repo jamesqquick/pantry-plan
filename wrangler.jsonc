@@ -2,13 +2,13 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pantry-plan",
   "account_id": "4426cbeacb457b1ca1b865d6c36ced0d",
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-04-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "assets_navigation_has_no_effect"],
   "assets": {
     "binding": "ASSETS",
     // Astro Cloudflare adapter writes static client output to dist/client.
-    // The server bundle in dist/server is referenced by `main` above.
+    // src/worker.ts invokes the adapter handler for its dist/server bundle.
     "directory": "./dist/client",
     // Serve dist/client/404.html (emitted by Astro) for unmatched routes
     // without invoking the Worker.
@@ -25,6 +25,9 @@
       // Expense search terms can contain private purchase details.
       "invocation_logs": false
     }
+  },
+  "triggers": {
+    "crons": ["0 * * * *"]
   },
   "previews": {
     // Set AUTH_URL to the individual Preview's stable origin at deploy time.
@@ -51,6 +54,10 @@
       {
         "binding": "RECIPE_PHOTOS",
         "bucket_name": "quickpantry-recipe-photos-preview"
+      },
+      {
+        "binding": "EXPENSE_RECEIPTS",
+        "bucket_name": "quickpantry-expense-receipts-preview"
       }
     ],
     "ratelimits": [
@@ -111,6 +118,11 @@
     {
       "binding": "RECIPE_PHOTOS",
       "bucket_name": "quickpantry-recipe-photos"
+    },
+    {
+      "binding": "EXPENSE_RECEIPTS",
+      "bucket_name": "quickpantry-expense-receipts",
+      "preview_bucket_name": "quickpantry-expense-receipts-preview"
     }
   ],
   "ratelimits": [

@@ -94,6 +94,26 @@ export const expenseItem = sqliteTable(
   ]
 );
 
+export const expenseReceipt = sqliteTable("ExpenseReceipt", {
+  expenseId: text("expenseId")
+    .primaryKey()
+    .references(() => expense.id, { onDelete: "cascade" }),
+  storageKey: text("storageKey").notNull().unique(),
+  contentType: text("contentType", { enum: ["image/jpeg", "image/png", "image/webp", "application/pdf"] }).notNull(),
+  size: integer("size").notNull(),
+  uploadedAt: createdAt().$type<Date>(),
+});
+
+export const expenseReceiptCleanup = sqliteTable("ExpenseReceiptCleanup", {
+  storageKey: text("storageKey").primaryKey(),
+  queuedAt: createdAt(),
+});
+
+export const expenseReceiptSweep = sqliteTable("ExpenseReceiptSweep", {
+  id: text("id").primaryKey(),
+  cursor: text("cursor"),
+});
+
 export type Expense = typeof expense.$inferSelect;
 export type ExpenseCategory = typeof expenseCategory.$inferSelect;
 export type ExpenseItem = typeof expenseItem.$inferSelect;

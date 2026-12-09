@@ -10,7 +10,7 @@ export const prerender = true;
 >
   <p>
     Quick Pantry is maintained by James Quick and hosted on Cloudflare. Your
-    recipes, ingredients, orders, customer profiles, and meal plans are private to your account.
+    recipes, ingredients, orders, customer profiles, meal plans, and expenses are private to your account.
   </p>
 
   <section aria-labelledby="account-data">
@@ -23,6 +23,20 @@ export const prerender = true;
     <p>
       Browser cookies and session records support sign-in and app use. Account
       records and app data are stored using Cloudflare services.
+    </p>
+  </section>
+
+  <section aria-labelledby="expense-data">
+    <h2 id="expense-data">Expenses and receipts</h2>
+    <p>
+      Expense records and attached receipt files are stored for your account.
+      Receipts are kept in private object storage and served only after an
+      owner-authorized request. Quick Pantry does not scan receipts or use them
+      to create or change expense details.
+    </p>
+    <p>
+      Removing a receipt, expense, or account revokes access and queues its file
+      for deletion. Unattached receipt uploads are removed after 24 hours.
     </p>
   </section>
 
