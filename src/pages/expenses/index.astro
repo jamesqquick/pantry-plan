@@ -21,6 +21,7 @@ Astro.response.headers.set("Referrer-Policy", "no-referrer");
 const filters = parseExpenseListUrl(Astro.url.searchParams);
 const { page, ...criteria } = filters;
 const pageHref = (number: number) => expenseListHref(filters, number);
+const exportHref = `/expenses/export.csv${new URL(expenseListHref(filters, 1), Astro.url).search}`;
 const filtered = pageHref(1) !== "/expenses";
 let rows: Awaited<ReturnType<typeof listExpenses>> = [];
 let categories: Awaited<ReturnType<typeof listExpenseCategories>> = [];
@@ -51,6 +52,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
         <h1 class="font-display text-5xl leading-[0.95] tracking-[-0.04em] text-foreground sm:text-6xl">Expenses</h1>
         <p class="text-body text-muted-foreground">Review purchases you’ve recorded.</p>
       </div>
+      <a slot="actions" href={exportHref} class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Download CSV</a>
       <a slot="actions" href="/expenses/new" class={buttonClasses({ className: "min-h-11" })}>New expense</a>
     </PageHeader>
 

@@ -282,6 +282,11 @@ retries queued object deletion and removes unattached objects older than 24 hour
 Deleting a receipt, expense, or account removes its D1 attachment first, so the
 owner-only download route stops serving it while storage cleanup retries.
 
+The Expenses page's CSV download uses the current filters and sort order and
+exports one row per confirmed purchase. It includes saved business-marked lines
+and their stored allocations, but excludes drafts and personal-marked lines.
+Downloads over 10,000 purchases require narrower filters.
+
 ### Recipe display photos
 
 Manual and imported recipe editors can upload a JPEG, PNG, or WebP display photo

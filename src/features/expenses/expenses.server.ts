@@ -4,6 +4,7 @@ import { expense, expenseCategory, expenseCreateRequest, expenseItem, type Db } 
 import { chunkRows } from "@/db/chunked-insert";
 import { calculateExpenseTotals } from "./expense-totals";
 import { stageExpenseCategory } from "./expense-categories.server";
+import { expenseFiltersSchema, expenseSortSchema } from "./expense-filters";
 import {
   expenseCreateSchema, expenseEditSchema, expenseGetSchema, expenseListSchema, expenseVersionSchema,
   type ExpenseEditableInput,
@@ -34,17 +35,12 @@ function expenseSearchPattern(value: string) {
   return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
 }
 
-export function listExpenses(db: Db, userId: string, raw?: unknown) {
-  const { limit, offset, sort, search, merchant, categoryId, startDate, endDate, source } = expenseListSchema.parse(raw);
+export function expenseFilterWhere(db: Db, userId: string, raw?: unknown) {
+  const { search, merchant, categoryId, startDate, endDate, source } = expenseFiltersSchema.parse(raw);
   const matchesItem = (predicate: SQL) => exists(db.select({ id: expenseItem.id }).from(expenseItem)
     .where(and(eq(expenseItem.expenseId, expense.id), predicate)));
   const pattern = search && expenseSearchPattern(search);
-  const dateOrder = sort === "oldest"
-    ? sql`${expense.purchaseDate} ASC NULLS LAST`
-    : desc(expense.purchaseDate);
-  const totalOrder = sort === "highest" ? desc(expense.transactionTotalMinor)
-    : sort === "lowest" ? sql`${expense.transactionTotalMinor} ASC NULLS LAST` : undefined;
-  return db.select().from(expense).where(and(
+  return and(
     eq(expense.userId, userId),
     pattern ? or(
       sql`${expense.merchant} LIKE ${pattern} ESCAPE '\\'`,
@@ -56,7 +52,23 @@ export function listExpenses(db: Db, userId: string, raw?: unknown) {
     startDate ? gte(expense.purchaseDate, startDate) : undefined,
     endDate ? lte(expense.purchaseDate, endDate) : undefined,
     source ? eq(expense.source, source) : undefined,
-  )).orderBy(...(totalOrder ? [totalOrder] : []), dateOrder, desc(expense.id)).limit(limit).offset(offset);
+  );
+}
+
+export function expenseOrderBy(raw?: unknown) {
+  const sort = expenseSortSchema.parse(raw);
+  const dateOrder = sort === "oldest"
+    ? sql`${expense.purchaseDate} ASC NULLS LAST`
+    : desc(expense.purchaseDate);
+  const totalOrder = sort === "highest" ? desc(expense.transactionTotalMinor)
+    : sort === "lowest" ? sql`${expense.transactionTotalMinor} ASC NULLS LAST` : undefined;
+  return [...(totalOrder ? [totalOrder] : []), dateOrder, desc(expense.id)];
+}
+
+export function listExpenses(db: Db, userId: string, raw?: unknown) {
+  const { limit, offset, sort } = expenseListSchema.parse(raw);
+  return db.select().from(expense).where(expenseFilterWhere(db, userId, raw))
+    .orderBy(...expenseOrderBy(sort)).limit(limit).offset(offset);
 }
 
 export async function getExpense(db: Db, userId: string, input: unknown) {
