@@ -134,7 +134,6 @@ const steps = instructions.map((instruction) => instruction.text);
         </span>
       )}
     </Fragment>
-    <RecipeCostEstimate slot="after-ingredients" grocery={costEstimate} recipeId={r.id} />
     <Fragment slot="empty-ingredients">
       No ingredients yet. <a href={`/recipes/${r.id}/edit`} class="text-primary-on-card underline">Add some</a>.
     </Fragment>
@@ -151,6 +150,7 @@ const steps = instructions.map((instruction) => instruction.text);
         />
       </section>
     )}
+    <RecipeCostEstimate grocery={costEstimate} recipeId={r.id} />
   </RecipeDetail>
   <RecipeVisibilityToast client:load recipeId={r.id} />
 </AppLayout>
