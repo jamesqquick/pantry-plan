@@ -2,6 +2,7 @@ import { ActionError, defineAction, type ActionAPIContext } from "astro:actions"
 import { ZodError } from "zod";
 import { type Db } from "@/db";
 import { DatabaseTimeoutError } from "@/lib/database-timeout";
+import { hasExpenseAccess } from "@/features/expenses/expense-access.server";
 import { ExpenseCalculationError } from "@/features/expenses/expense-totals";
 import {
   confirmExpense, createExpense, deleteExpense, editExpense, ExpenseError, getExpense, listExpenses,
@@ -9,7 +10,7 @@ import {
 import {
   expenseCreateSchema, expenseEditSchema, expenseGetSchema, expenseListSchema, expenseVersionSchema,
 } from "@/features/expenses/expenses.schemas";
-import { getDb, requireUser } from "./_shared";
+import { getDb, requireUser, throwNotFound } from "./_shared";
 
 function expenseAction<Input, Result>(
   operation: string,
@@ -17,6 +18,7 @@ function expenseAction<Input, Result>(
 ) {
   return async (input: Input, context: ActionAPIContext): Promise<Awaited<Result>> => {
     const user = requireUser(context);
+    if (!await hasExpenseAccess(context.locals)) throwNotFound();
     try {
       return await run(getDb(), user.id, input);
     } catch (error) {

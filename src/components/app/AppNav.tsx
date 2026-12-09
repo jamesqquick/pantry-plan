@@ -57,14 +57,15 @@ function NavItem({ href, label, active, variant, onNavigate }: NavItemProps) {
 interface AppNavProps {
   /** Server-provided current pathname (from Astro.url.pathname). */
   pathname: string;
+  expensesEnabled: boolean;
   variant?: AppNavVariant;
   onNavigate?: () => void;
 }
 
-export function AppNav({ pathname, variant = "header", onNavigate }: AppNavProps) {
+export function AppNav({ pathname, expensesEnabled, variant = "header", onNavigate }: AppNavProps) {
   return (
     <>
-      {NAV_ITEMS.map(({ href, label }) => (
+      {NAV_ITEMS.filter(({ href }) => href !== "/expenses" || expensesEnabled).map(({ href, label }) => (
         <NavItem
           key={href}
           href={href}

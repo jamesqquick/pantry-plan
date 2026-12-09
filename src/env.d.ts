@@ -29,6 +29,7 @@ declare namespace App {
     // Populated by middleware via better-auth (src/middleware.ts)
     user: AppUser | null;
     session: import("better-auth").Session | null;
+    expenseAccess?: Promise<boolean>;
   }
 
   interface SessionData {

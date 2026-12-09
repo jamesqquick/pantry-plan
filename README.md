@@ -228,6 +228,23 @@ Production email uses the `EMAIL` Cloudflare Email Sending binding and the
 onboarded `quickpantry.app` domain. Local development keeps using the remote
 Email Sending binding from `wrangler.jsonc`.
 
+### Enabling the Expenses beta
+
+In the Cloudflare Flagship app bound as `FLAGS`, create a boolean flag named
+`expense-tracking`. Keep the default `false`. Add a targeting rule that returns
+`true` when `email` is `in` the list of lowercase tester addresses. For Worker
+Previews, configure `previews.flagship` with a dedicated app bound as `FLAGS`
+and apply the expense migrations to the preview database. If a preview database
+already has the earlier expense migrations, use a fresh preview database or
+reconcile its migration history before applying the renumbered migrations.
+
+Only signed-in accounts with a verified email are eligible. Use a verified
+Google sign-in for beta testing; password signup does not verify the address.
+Check that an allowlisted account can open Expenses and that a second account
+can't open it from navigation or a direct link. Disabling the flag with its
+default set to `false` hides Expenses and blocks its actions without deleting
+saved expenses.
+
 ### Recipe display photos
 
 Manual and imported recipe editors can upload a JPEG, PNG, or WebP display photo

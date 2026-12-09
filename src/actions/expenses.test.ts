@@ -4,7 +4,10 @@ import { createTestDb } from "@/test/d1";
 import { archiveExpenseCategory, createExpenseCategory } from "@/features/expenses/expense-categories.server";
 import { expenses } from "./expenses";
 
-const runtime = vi.hoisted(() => ({ env: { DB: undefined as D1Database | undefined } }));
+const runtime = vi.hoisted(() => ({
+  env: { DB: undefined as D1Database | undefined, FLAGS: undefined as Pick<Flagship, "getBooleanValue"> | undefined },
+  getBooleanValue: vi.fn<Flagship["getBooleanValue"]>(),
+}));
 vi.mock("cloudflare:workers", () => runtime);
 vi.mock("astro:actions", async () => {
   const { defineAction } = await import("../../node_modules/astro/dist/actions/runtime/server.js");
@@ -12,10 +15,10 @@ vi.mock("astro:actions", async () => {
   return { defineAction, ActionError };
 });
 
-function context(userId: string | null = "cook") {
+function context(userId: string | null = "cook", emailVerified = true, email = `${userId}@example.test`) {
   return {
     [Symbol.for("astro.actionAPIContext")]: true,
-    locals: { user: userId ? { id: userId } : null },
+    locals: { user: userId ? { id: userId, email, emailVerified } : null },
   } as unknown as ActionAPIContext;
 }
 
@@ -23,6 +26,8 @@ let test: ReturnType<typeof createTestDb>;
 beforeEach(() => {
   test = createTestDb();
   runtime.env.DB = test.binding;
+  runtime.getBooleanValue.mockReset().mockResolvedValue(true);
+  runtime.env.FLAGS = { getBooleanValue: runtime.getBooleanValue };
   test.sqlite.exec(`
     INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test'), ('other', 'Other', 'other@example.test');
     INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit, estimatedCentsPerBasisUnit)
@@ -48,6 +53,41 @@ const values = {
     { name: "Snack", lineTotalMinor: 100, isBusiness: false },
   ],
 };
+
+it("targets the normalized verified email and keeps all actions closed to non-beta accounts", async () => {
+  runtime.getBooleanValue.mockImplementation(async (_key, fallback, targeting) =>
+    targeting?.email === "cook@example.test" ? true : fallback,
+  );
+  const owner = context("cook", true, " COOK@Example.test ");
+  const saved = await expenses.create.orThrow.call(owner, { ...values, requestId: "beta" });
+  const before = await expenses.get.orThrow.call(owner, saved);
+  expect(runtime.getBooleanValue).toHaveBeenCalledExactlyOnceWith("expense-tracking", false, { email: "cook@example.test" });
+
+  const denied = context("other");
+  const version = { ...saved, revision: before.revision };
+  const prepare = vi.spyOn(test.binding, "prepare");
+  const outcomes = await Promise.allSettled([
+    expenses.list.orThrow.call(denied, {}),
+    expenses.get.orThrow.call(denied, saved),
+    expenses.create.orThrow.call(denied, { ...values, requestId: "beta" }),
+    expenses.edit.orThrow.call(denied, { ...values, ...version }),
+    expenses.confirm.orThrow.call(denied, version),
+    expenses.delete.orThrow.call(denied, version),
+  ]);
+  expect(outcomes).toHaveLength(6);
+  for (const outcome of outcomes) {
+    expect(outcome).toMatchObject({ status: "rejected", reason: { code: "NOT_FOUND" } });
+  }
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it.each(["missing", "failure", "unverified"])("fails closed when expense access is %s", async (mode) => {
+  if (mode === "missing") runtime.env.FLAGS = undefined;
+  if (mode === "failure") runtime.getBooleanValue.mockRejectedValue(new TypeError("Binding unavailable"));
+  await expect(expenses.list.orThrow.call(context("cook", mode !== "unverified"), {}))
+    .rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(runtime.getBooleanValue).toHaveBeenCalledTimes(mode === "failure" ? 1 : 0);
+});
 
 it("confirms a mixed receipt from saved inputs without updating catalog or order costing", async () => {
   const ctx = context();
