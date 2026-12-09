@@ -45,8 +45,8 @@ afterEach(() => {
 });
 
 describe("GroceryListDisplay", () => {
-  it("reuses prices and review notes on a recipe without order controls or a duplicate total", () => {
-    render(<GroceryListDisplay showActions={false} showTotal={false} recipeEditHref="/recipes/bread/edit#recipe-ingredients" grocery={{
+  it("shows the recipe's known-cost subtotal below the ingredient details without order controls", () => {
+    const { container } = render(<GroceryListDisplay showActions={false} recipeEditHref="/recipes/bread/edit#recipe-ingredients" grocery={{
       ...grocery,
       issues: {
         ...grocery.issues,
@@ -54,10 +54,12 @@ describe("GroceryListDisplay", () => {
       },
     }} />);
 
-    expect(screen.getAllByText("$0.88")).toHaveLength(1);
+    expect(screen.getAllByText("$0.88")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
-    expect(screen.queryByText("Known-cost subtotal")).toBeNull();
+    const subtotal = screen.getByText("Known-cost subtotal").parentElement;
+    expect(subtotal).toBe(container.firstElementChild?.lastElementChild);
+    expect(subtotal?.textContent).toContain("$0.88");
     expect(screen.getByText("pinch of salt — Ingredient is not mapped.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Edit recipe ingredients" }).getAttribute("href")).toBe("/recipes/bread/edit#recipe-ingredients");
   });

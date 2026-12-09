@@ -18,12 +18,10 @@ const summary = cents === null ? "Estimate unavailable"
 ---
 
 <DisclosureSection id="recipe-cost" title="Cost estimate" summaryLabel={summary}>
-  <p class="text-sm text-muted-foreground">Ingredient cost for one batch as written.</p>
   {grocery ? (
     <GroceryListDisplay
       grocery={grocery}
       showActions={false}
-      showTotal={false}
       recipeEditHref={`/recipes/${recipeId}/edit#recipe-ingredients`}
     />
   ) : (
