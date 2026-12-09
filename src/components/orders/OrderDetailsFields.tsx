@@ -1,6 +1,9 @@
 import { ShoppingBag, Truck } from "lucide-react";
+import type { ReactNode } from "react";
 import { Input } from "@/components/ui/Input";
+import { FormLabel } from "@/components/ui/FormLabel";
 import { Textarea } from "@/components/ui/Textarea";
+import { OrderSectionHeading } from "./OrderEditorHeader";
 import {
   ORDER_FULFILLMENT_METHODS,
   ORDER_STATUS_LABELS,
@@ -25,6 +28,7 @@ interface OrderDetailsFieldsProps {
   onNameChange: (name: string) => void;
   details: OrderDetailsFormValues;
   onDetailsChange: (patch: Partial<OrderDetailsFormValues>) => void;
+  customerFields: ReactNode;
 }
 
 const FULFILLMENT_LABELS: Record<OrderFulfillmentMethod, string> = {
@@ -37,14 +41,13 @@ export function OrderDetailsFields({
   onNameChange,
   details,
   onDetailsChange,
+  customerFields,
 }: OrderDetailsFieldsProps) {
   return (
     <div className="space-y-7">
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-end">
         <div>
-          <label htmlFor="order-name" className="mb-1 block text-sm font-medium text-foreground">
-            Name <span className="text-destructive">*</span>
-          </label>
+          <FormLabel htmlFor="order-name" required>Name</FormLabel>
           <Input
             id="order-name"
             autoComplete="off"
@@ -56,11 +59,10 @@ export function OrderDetailsFields({
           />
         </div>
         <div>
-          <label htmlFor="order-status" className="mb-1 block text-sm font-medium text-foreground">
-            Order status
-          </label>
+          <FormLabel htmlFor="order-status" required>Order status</FormLabel>
           <select
             id="order-status"
+            required
             value={details.status}
             onChange={(event) => onDetailsChange({ status: event.target.value as OrderStatus })}
             className="flex h-10 w-full cursor-pointer rounded-input border border-input bg-card px-3 py-1.5 font-ui text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -75,9 +77,7 @@ export function OrderDetailsFields({
       </div>
 
       <div className="max-w-xs">
-        <label htmlFor="order-total-cost" className="mb-1 block text-sm font-medium text-foreground">
-          Order total ($) <span className="text-destructive">*</span>
-        </label>
+        <FormLabel htmlFor="order-total-cost" required>Order total ($)</FormLabel>
         <Input
           id="order-total-cost"
           type="number"
@@ -92,44 +92,8 @@ export function OrderDetailsFields({
         />
       </div>
 
-      <section className="space-y-4 border-t border-border pt-6" aria-labelledby="order-customer-heading">
-        <h2 id="order-customer-heading" className="font-display text-xl text-foreground">
-          Customer <span className="font-ui text-xs font-normal text-muted-foreground">Optional</span>
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="customer-name" className="mb-1 block text-sm font-medium text-foreground">
-              Customer name
-            </label>
-            <Input
-              id="customer-name"
-              autoComplete="name"
-              value={details.customerName}
-              onChange={(event) => onDetailsChange({ customerName: event.target.value })}
-              maxLength={200}
-              placeholder="Who is the order for?"
-            />
-          </div>
-          <div>
-            <label htmlFor="customer-contact" className="mb-1 block text-sm font-medium text-foreground">
-              Phone or email
-            </label>
-            <Input
-              id="customer-contact"
-              autoComplete="email"
-              value={details.customerContact}
-              onChange={(event) => onDetailsChange({ customerContact: event.target.value })}
-              maxLength={254}
-              placeholder="How can you reach them?"
-            />
-          </div>
-        </div>
-      </section>
-
       <section className="space-y-4 border-t border-border pt-6" aria-labelledby="order-fulfillment-heading">
-        <h2 id="order-fulfillment-heading" className="font-display text-xl text-foreground">
-          Fulfillment <span className="font-ui text-xs font-normal text-muted-foreground">Optional</span>
-        </h2>
+        <OrderSectionHeading id="order-fulfillment-heading">Fulfillment</OrderSectionHeading>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="due-date" className="mb-1 block text-sm font-medium text-foreground">
@@ -143,9 +107,7 @@ export function OrderDetailsFields({
             />
           </div>
           <div>
-            <label htmlFor="due-time" className="mb-1 block text-sm font-medium text-foreground">
-              Time <span className="font-normal text-muted-foreground">Optional</span>
-            </label>
+            <FormLabel htmlFor="due-time">Time</FormLabel>
             <Input
               id="due-time"
               type="time"
@@ -197,9 +159,7 @@ export function OrderDetailsFields({
 
         {details.fulfillmentMethod === "DELIVERY" && (
           <div>
-            <label htmlFor="delivery-address" className="mb-1 block text-sm font-medium text-foreground">
-              Delivery address <span className="font-normal text-muted-foreground">Optional</span>
-            </label>
+            <FormLabel htmlFor="delivery-address">Delivery address</FormLabel>
             <Textarea
               id="delivery-address"
               autoComplete="street-address"
@@ -212,6 +172,8 @@ export function OrderDetailsFields({
           </div>
         )}
       </section>
+
+      {customerFields}
     </div>
   );
 }

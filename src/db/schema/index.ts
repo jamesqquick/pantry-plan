@@ -7,6 +7,7 @@ export * from "./ingredients";
 export * from "./recipes";
 export * from "./tags";
 export * from "./orders";
+export * from "./customers";
 export * from "./expenses";
 export * from "./materials";
 export * from "./meal-plan";

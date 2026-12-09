@@ -5,6 +5,7 @@ import { recipeIngredients } from "./recipe-ingredients";
 import { orders } from "./orders";
 import { expenses } from "./expenses";
 import { materials } from "./materials";
+import { customers } from "./customers";
 import { mealPlan } from "./meal-plan";
 import { parse } from "./parse";
 import { recipeImport } from "./import";
@@ -25,6 +26,7 @@ export const server = {
   orders,
   expenses,
   materials,
+  customers,
   mealPlan,
   parse,
   recipeImport: {

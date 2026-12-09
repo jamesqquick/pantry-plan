@@ -3,6 +3,7 @@ import { actions } from "astro:actions";
 import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import { ErrorToast } from "@/components/ui/ErrorToast";
+import { FormLabel } from "@/components/ui/FormLabel";
 import { getSafeActionErrorMessage } from "@/lib/safe-action-error";
 import {
   MobileFormActions,
@@ -12,6 +13,9 @@ import { centsToDollarsInput, dollarsInputToCents } from "@/lib/money";
 import { MaterialForm } from "@/components/materials/MaterialForm";
 import { OrderMaterialsEditor, type OrderMaterialRow } from "./OrderMaterialsEditor";
 import { OrderCostSummary } from "./OrderCostSummary";
+import { OrderCustomerFields } from "./OrderCustomerFields";
+import type { CustomerProfile } from "@/features/customers/customers.schemas";
+import { OrderIngredientAvailability } from "./OrderIngredientAvailability";
 import { materialLineCost, materialToUsage, type MaterialOption, type MaterialUsage } from "@/features/materials/materials";
 import { orderMaterialsSchema } from "@/features/materials/materials.schemas";
 import { buildGroceryList } from "@/lib/grocery/aggregate";
@@ -44,6 +48,9 @@ interface EditProps {
   initialTotalCostCents: number | null;
   initialCustomerName: string;
   initialCustomerContact: string;
+  initialCustomerId?: string | null;
+  initialCustomerPhone?: string | null;
+  initialCustomerEmail?: string | null;
   initialDueDate: string;
   initialDueTime: string;
   initialFulfillmentMethod: OrderFulfillmentMethod;
@@ -81,6 +88,15 @@ function isBadRequestActionError(error: unknown) {
 
 export default function OrderForm(props: OrderFormProps) {
   const isEdit = props.mode === "edit";
+  const initialCustomerId = isEdit ? props.initialCustomerId ?? null : null;
+  const initialCustomer = isEdit && initialCustomerId ? {
+    id: initialCustomerId,
+    name: props.initialCustomerName,
+    phone: props.initialCustomerPhone ?? null,
+    email: props.initialCustomerEmail ?? null,
+  } : null;
+  const [customer, setCustomer] = useState<CustomerProfile | null>(initialCustomer);
+  const hasLegacyCustomer = isEdit && !initialCustomerId && Boolean(props.initialCustomerName || props.initialCustomerContact);
   const [name, setName] = useState(isEdit ? props.initialName : defaultOrderName());
   const [notes, setNotes] = useState(isEdit ? props.initialNotes : "");
   const [details, setDetails] = useState<OrderDetailsFormValues>({
@@ -164,18 +180,21 @@ export default function OrderForm(props: OrderFormProps) {
     setValidationError(null);
     setToastMessage(null);
 
+    const customerId = customer?.id ?? null;
     const payload = {
       name,
       notes: notes || undefined,
       totalCostCents,
-      customerName: details.customerName,
-      customerContact: details.customerContact,
+      ...(customerId !== initialCustomerId ? { customerId } : {}),
+      ...(hasLegacyCustomer && !customerId ? {
+        ...(details.customerName.trim() !== props.initialCustomerName.trim() ? { customerName: details.customerName } : {}),
+        ...(details.customerContact.trim() !== props.initialCustomerContact.trim() ? { customerContact: details.customerContact } : {}),
+      } : {}),
       dueDate: details.dueDate,
       dueTime: details.dueTime,
       fulfillmentMethod: details.fulfillmentMethod,
       deliveryAddress:
         details.fulfillmentMethod === "DELIVERY" ? details.deliveryAddress : "",
-      status: details.status,
       items: validItems.map((i) => ({ recipeId: i.recipeId, batches: i.batches })),
       materials: materialValidation.data,
     };
@@ -185,6 +204,7 @@ export default function OrderForm(props: OrderFormProps) {
         const { error: err } = await actions.orders.update({
           id: props.orderId,
           ...payload,
+          ...(details.status !== props.initialStatus ? { status: details.status } : {}),
         });
         if (err) {
           const message = getSafeActionErrorMessage(err, SAVE_ERROR_FALLBACK);
@@ -195,7 +215,7 @@ export default function OrderForm(props: OrderFormProps) {
         }
         window.location.href = `/orders/${props.orderId}`;
       } else {
-        const { data, error: err } = await actions.orders.create(payload);
+        const { data, error: err } = await actions.orders.create({ ...payload, status: details.status });
         if (err) {
           const message = getSafeActionErrorMessage(err, SAVE_ERROR_FALLBACK);
           if (isBadRequestActionError(err)) setValidationError(message);
@@ -234,6 +254,20 @@ export default function OrderForm(props: OrderFormProps) {
         onNameChange={setName}
         details={details}
         onDetailsChange={(patch) => setDetails((previous) => ({ ...previous, ...patch }))}
+        customerFields={
+          <OrderCustomerFields
+            customer={customer}
+            initialCustomer={initialCustomer}
+            onChange={setCustomer}
+            disabled={submitting}
+            legacy={hasLegacyCustomer ? {
+              name: details.customerName,
+              contact: details.customerContact,
+              onNameChange: (customerName) => setDetails((previous) => ({ ...previous, customerName })),
+              onContactChange: (customerContact) => setDetails((previous) => ({ ...previous, customerContact })),
+            } : undefined}
+          />
+        }
       />
 
       {/* Recipe items */}
@@ -252,13 +286,11 @@ export default function OrderForm(props: OrderFormProps) {
           setValidationError(null);
         }} onCreate={setCreatingMaterial} />
       </div>
-      <OrderCostSummary grocery={grocery} materialsCostCents={materialsCostCents} hasUnavailableRecipes={hasUnavailableRecipes} />
+      <OrderCostSummary grocery={grocery} materialsCostCents={materialsCostCents} hasMaterialLines={activeMaterials.length > 0} hasUnavailableRecipes={hasUnavailableRecipes} />
 
       {/* Notes */}
       <div className="border-t border-border pt-6">
-        <label htmlFor="order-notes" className="mb-1 block text-sm font-medium text-foreground">
-          Notes <span className="font-normal text-muted-foreground">(optional)</span>
-        </label>
+        <FormLabel htmlFor="order-notes">Notes</FormLabel>
         <Textarea
           id="order-notes"
           autoComplete="off"
@@ -268,6 +300,8 @@ export default function OrderForm(props: OrderFormProps) {
           placeholder="Special requests, packaging, or pickup and delivery instructions."
         />
       </div>
+
+      <OrderIngredientAvailability items={validItems} recipeOptions={props.recipeOptions} />
 
       {/* Actions */}
       <MobileFormActions className="flex-row-reverse sm:flex-row sm:justify-start sm:gap-3">

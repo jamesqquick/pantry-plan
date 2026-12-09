@@ -5,6 +5,9 @@ import { createTestDb } from "@/test/d1";
 import { orders } from "./orders";
 import { material } from "@/db";
 import { materialLineCost } from "@/features/materials/materials";
+import { createOrder, updateOrderStatus } from "@/features/orders/orders.server";
+import { orderCreateSchema } from "@/features/orders/orders.schemas";
+import { customers } from "./customers";
 
 const runtime = vi.hoisted(() => ({ db: undefined as Db | undefined }));
 vi.mock("astro:actions", async () => {
@@ -50,6 +53,87 @@ function savedTotal(id: string) {
   return test.sqlite.prepare('SELECT totalCostCents FROM "Order" WHERE id = ?').get(id);
 }
 
+describe("saved customers", () => {
+  const create = (input: { name: string; phone?: string; email?: string }, userId = "cook") =>
+    customers.create.orThrow.call(context(userId), input);
+  const search = (query: string, limit?: number) => customers.search.orThrow.call(context(), { query, limit });
+
+  it("validates and stores independently optional contact details", async () => {
+    expect(await create({ name: "  Name only  ", phone: "  " })).toMatchObject({ name: "Name only", phone: null, email: null });
+    expect(await create({ name: "Phone only", phone: " (415) 555-0100 " })).toMatchObject({ phone: "(415) 555-0100", email: null });
+    expect(await create({ name: "Email only", email: " mail@example.test " })).toMatchObject({ phone: null, email: "mail@example.test" });
+    await expect(create({ name: "   " })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(create({ name: "Customer", email: "not an email" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("searches literal names, email addresses and formatted phone numbers only within the account", async () => {
+    const match = await create({ name: "Élodie 100%", phone: "+1 (415) 555-0100", email: "Elodie@Example.test" });
+    const other = await create({ name: "Élodie Different" });
+    await create({ name: "Élodie 100%", phone: "+1 (415) 555-0100", email: "Elodie@Example.test" }, "other");
+    for (const query of ["ÉLODIE 100%", "%", "elodie@example", "4155550100", "415-555-0100"]) {
+      expect(await search(query)).toEqual({ customers: [match], hasMore: false });
+    }
+    expect(await search("élodie", 1)).toEqual({ customers: [match], hasMore: true });
+    expect(await search("élodie")).toEqual({ customers: [match, other], hasMore: false });
+    await expect(search("  ")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("restricts viewing, editing and attaching profiles to their owner", async () => {
+    const { id } = await create({ name: "Private" }, "other");
+    await expect(customers.get.orThrow.call(context(), { id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(customers.update.orThrow.call(context(), { id, name: "Wrong account" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(orders.create.orThrow.call(context(), { name: "Order", customerId: id, items })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(orders.update.orThrow.call(context(), { id: "legacy-order", name: "Order", customerId: id, items })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await customers.get.orThrow.call(context("other"), { id })).toMatchObject({ name: "Private" });
+  });
+
+  it("snapshots both channels, preserves them on unchanged orders and refreshes them on reassignment", async () => {
+    const first = await create({ name: "First", phone: "555-0100", email: "first@example.test" });
+    const second = await create({ name: "Second", phone: "555-0200" });
+    const { id } = await orders.create.orThrow.call(context(), { name: "Order", customerId: first.id, items });
+    await customers.update.orThrow.call(context(), { id: first.id, name: "Renamed", phone: null });
+    expect(await search("renamed")).toMatchObject({ customers: [{ email: "first@example.test", phone: null }] });
+    expect(await search("5550100")).toMatchObject({ customers: [] });
+    const saved = () => test.sqlite.prepare('SELECT customerId, customerName, customerPhone, customerEmail, customerContact FROM "Order" WHERE id = ?').get(id);
+    const snapshot = { customerId: first.id, customerName: "First", customerPhone: "555-0100", customerEmail: "first@example.test", customerContact: "first@example.test" };
+    expect(saved()).toEqual(snapshot);
+    for (const change of [{}, { customerId: first.id }, { customerName: snapshot.customerName, customerContact: snapshot.customerContact }]) {
+      await orders.update.orThrow.call(context(), { id, name: "Changed", items, ...change });
+      expect(saved()).toEqual(snapshot);
+    }
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: second.id });
+    expect(saved()).toEqual({ customerId: second.id, customerName: "Second", customerPhone: "555-0200", customerEmail: null, customerContact: "555-0200" });
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: null });
+    expect(saved()).toEqual({ customerId: null, customerName: null, customerPhone: null, customerEmail: null, customerContact: null });
+  });
+
+  it("keeps legacy free text usable without creating a profile or mixing it with a selected profile", async () => {
+    const { id } = await orders.create.orThrow.call(context(), { name: "Order", customerName: "Legacy", customerContact: "Call after 3", items });
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items });
+    expect(test.sqlite.prepare('SELECT customerId, customerName, customerContact FROM "Order" WHERE id = ?').get(id))
+      .toEqual({ customerId: null, customerName: "Legacy", customerContact: "Call after 3" });
+    expect(await search("Legacy")).toEqual({ customers: [], hasMore: false });
+    const profile = await create({ name: "Saved", email: "saved@example.test" });
+    await expect(orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: profile.id, customerName: "Ambiguous" }))
+      .rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: profile.id });
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerName: "Legacy", customerContact: "Text after 3" });
+    expect(test.sqlite.prepare('SELECT customerId, customerName, customerContact, customerEmail FROM "Order" WHERE id = ?').get(id))
+      .toEqual({ customerId: null, customerName: "Legacy", customerContact: "Text after 3", customerEmail: null });
+  });
+
+  it("keeps order retries stable after a profile changes and rejects switching profiles with the same request ID", async () => {
+    const first = await create({ name: "First", email: "first@example.test" });
+    const second = await create({ name: "Second" });
+    const requestId = crypto.randomUUID();
+    const input = orderCreateSchema.parse({ name: "Order", items, customerId: first.id });
+    const created = await createOrder(test.db, "cook", input, requestId);
+    await customers.update.orThrow.call(context(), { id: first.id, email: "changed@example.test" });
+    expect(await createOrder(test.db, "cook", input, requestId)).toEqual(created);
+    await expect(createOrder(test.db, "cook", { ...input, customerId: second.id }, requestId)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
+
 describe("order totals", () => {
   it("defaults a database insert without a total to zero", () => {
     expect(savedTotal("legacy-order")).toEqual({ totalCostCents: 0 });
@@ -91,6 +175,12 @@ describe("order totals", () => {
     expect(savedTotal("legacy-order")).toEqual({ totalCostCents: 0 });
   });
 
+  it("preserves a status changed elsewhere when an edit only changes order details", async () => {
+    await updateOrderStatus(test.db, "cook", { id: "legacy-order", status: "READY" });
+    await orders.update.orThrow.call(context(), { id: "legacy-order", name: "New name", items });
+    expect(await test.db.query.order.findFirst()).toMatchObject({ name: "New name", status: "READY" });
+  });
+
   it("returns a safe error and rolls back an order when an item write fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     test.sqlite.exec(`CREATE TRIGGER fail_order BEFORE INSERT ON OrderItem
@@ -104,7 +194,7 @@ describe("order totals", () => {
       message: "Couldn't save the order. Check your connection and try again.",
     });
     expect(test.sqlite.prepare('SELECT * FROM "Order" WHERE name = ?').all("Failed order")).toEqual([]);
-    expect(console.error).toHaveBeenCalledWith("Unexpected error in orders.create", expect.anything());
+    expect(console.error).toHaveBeenCalledWith("Unexpected error in orders.create", "Details redacted");
   });
 });
 

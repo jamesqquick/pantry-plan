@@ -507,25 +507,26 @@ export type WaitUntil = (promise: Promise<unknown>) => void;
  * indexing must not fail the user's write. Only the first batch is uploaded
  * inline; anything left pending is picked up
  * by `syncPendingForUser` on the next search, or by an admin reindex.
+ * Returns false if the pending records could not be written.
  */
 export async function queueRecipeIndexSync(
   db: Db,
   env: SearchEnv,
   waitUntil: WaitUntil | undefined,
   recipeIds: readonly string[],
-): Promise<void> {
+): Promise<boolean> {
   const ids = [...new Set(recipeIds)];
-  if (ids.length === 0) return;
+  if (ids.length === 0) return true;
   try {
     await markRecipesDirty(db, ids);
   } catch (error) {
     console.error(
       JSON.stringify({ message: "Failed to mark recipes for search sync", error: errorMessage(error) }),
     );
-    return;
+    return false;
   }
   const instance = getRecipeSearchInstance(env);
-  if (!instance || !waitUntil) return;
+  if (!instance || !waitUntil) return true;
   // Bulk changes (e.g. a global ingredient rename) stay pending past one batch.
   waitUntil(
     syncRecipes({ db, instance }, ids.slice(0, DEFAULT_SYNC_BATCH_SIZE)).catch((error) => {
@@ -534,4 +535,5 @@ export async function queueRecipeIndexSync(
       );
     }),
   );
+  return true;
 }

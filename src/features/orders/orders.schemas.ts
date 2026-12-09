@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { orderMaterialsSchema } from "@/features/materials/materials.schemas";
+import { customerIdSchema } from "@/features/customers/customers.schemas";
 import {
   ORDER_FULFILLMENT_METHODS,
   ORDER_STATUSES,
@@ -24,7 +25,7 @@ const optionalText = (max: number) =>
     .nullable()
     .optional();
 
-const dateStringSchema = z
+export const orderDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
   .refine((value) => {
@@ -34,15 +35,17 @@ const dateStringSchema = z
 
 const optionalDate = z.preprocess(
   (value) => (value === "" ? null : value),
-  dateStringSchema.nullable().optional(),
+  orderDateSchema.nullable().optional(),
 );
 
+export const orderTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time");
 const optionalTime = z.preprocess(
   (value) => (value === "" ? null : value),
-  z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time").nullable().optional(),
+  orderTimeSchema.nullable().optional(),
 );
 
 const optionalOrderDetails = {
+  customerId: customerIdSchema.nullable().optional(),
   customerName: optionalText(MAX_CUSTOMER_NAME),
   customerContact: optionalText(MAX_CUSTOMER_CONTACT),
   dueDate: optionalDate,
@@ -50,7 +53,7 @@ const optionalOrderDetails = {
   deliveryAddress: optionalText(MAX_DELIVERY_ADDRESS),
 };
 
-const orderStatusSchema = z.enum(ORDER_STATUSES);
+export const orderStatusSchema = z.enum(ORDER_STATUSES);
 const fulfillmentMethodSchema = z.enum(ORDER_FULFILLMENT_METHODS);
 const orderTotalCostSchema = z
   .number({ error: "Order total is required." })

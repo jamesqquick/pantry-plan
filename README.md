@@ -1,6 +1,6 @@
 # Quick Pantry
 
-Quick Pantry keeps your recipes, weekly meals, and grocery shopping in one place.
+Quick Pantry keeps your recipes, customer orders, and grocery lists in one place.
 
 [Open Quick Pantry](https://quickpantry.app)
 
@@ -16,11 +16,6 @@ it to your collection.
 
 Browse and search your saved recipes, filter them with tags, view ingredients
 and instructions, and edit, duplicate, or delete recipes.
-
-### Plan your week
-
-Use the weekly meal plan to assign recipes to meals and move or edit planned
-meals as your week changes.
 
 ### Build a grocery list
 
@@ -43,10 +38,9 @@ reset link by email. Transactional email is sent from `noreply@quickpantry.app`.
 1. [Create an account](https://quickpantry.app/register) or [sign in](https://quickpantry.app/login).
 2. Add your first recipe from a URL, a photo if the option is available, or manual entry.
 3. Review and save the recipe.
-4. Add recipes to a week in **Meal plan**.
-5. Create an order to generate your grocery list and cost estimate.
+4. Create an order to generate your grocery list and cost estimate.
 
-Your recipes, ingredients, meal plans, and orders are private to your account.
+Your recipes, ingredients, and orders are private to your account unless you choose to publish a recipe.
 
 ## Install on iPhone
 
@@ -105,10 +99,12 @@ keys from Profile at any time. Treat MCP keys like passwords.
 
 ### Tools
 
-OAuth and MCP keys use the same six tools:
+These recipe tools accept OAuth or MCP keys:
 
 - `create_recipe` creates a recipe in your account. Ingredients use structured
-  objects with `quantity`, `unit`, `displayText`, and optional `rawText` fields.
+  objects with `quantity`, `unit`, `displayText`, and optional `rawText` and
+  `sectionName` fields. Set `ingredientId` to link a catalog ingredient, or omit
+  it or pass `null` to leave the line unmapped.
   Pass optional `tags` as tag names to reuse existing tags or create missing ones
   in your account. Names are trimmed and duplicates are ignored. To copy a
   display photo into Quick Pantry, pass a public HTTPS `photoSourceUrl` instead
@@ -117,16 +113,55 @@ OAuth and MCP keys use the same six tools:
 - `search_recipes` searches your recipes. Pass an optional `tag` name to only
   search recipes with that tag. Natural-language search across ingredients,
   instructions, and notes is rolling out gradually; otherwise it matches titles.
+- `search_ingredients` searches your custom ingredients and the shared catalog
+  by name. Use a result's `id` as `ingredientId` on a recipe line.
+- `get_ingredient` returns purchase and conversion details by catalog ID.
+- `create_ingredient` creates a custom catalog entry and returns its ID.
+  `edit_ingredient` updates a custom entry by ID. Supply only the fields you
+  want to change. Purchase prices on writes are in dollars;
+  `get_ingredient` returns `purchasePriceCents`.
+- `delete_ingredient` deletes a custom entry after confirmation. Shared
+  ingredients are read-only, and entries still linked to recipes cannot be deleted.
 - `get_recipe` returns the complete recipe for a recipe ID, including ordered
-  instructions, structured ingredients, and tag names.
+  instructions, structured ingredients, and tag names. Each ingredient has a
+  `lineId` and an `ingredientId`, which is `null` when unmapped.
 - `edit_recipe` partially edits a recipe by ID. Omitted fields remain unchanged,
   `null` clears optional metadata, and supplied ingredients or instructions
   replace the complete ordered list. Replacement lists must contain at least one
   item. Supply `tags` as tag names to replace all tags, or `[]` to clear them.
   Omit `tags` to keep the current tags. The result includes the saved tag names.
   Pass `photoSourceUrl` to replace the display photo with a copied image.
-- `create_weekly_meal_plan` replaces a week with saved recipe IDs. Use
-  `search_recipes` and `create_recipe` first when a recipe is not already saved.
+  When replacing ingredients, reuse each existing line's `lineId`. Omit
+  `ingredientId` to keep its link, pass `null` to clear it, or pass a catalog ID
+  to change it. Omit `sectionName` to keep the section, or pass `null` to remove
+  it. A line without `lineId` is new. If you remove a linked line, explicitly
+  set `ingredientId` on each new line so links cannot be dropped by accident.
+
+Customer order tools also accept MCP keys. If you use ChatGPT with OAuth,
+reconnect to grant the order permissions.
+
+- `list_orders` returns order summaries, optionally filtered by status. Pass
+  `nextCursor` as `cursor` with the same filter to fetch the next page.
+- `get_order` reads a saved order, including customer and delivery details,
+  recipe batches, and packaging materials.
+- `get_order_grocery_list` returns consolidated ingredients and any unresolved
+  lines or conversion warnings. Ingredient and packaging estimates are separate
+  from the customer total. An incomplete estimate reports only known costs.
+- `create_order` saves a draft using saved recipe IDs and batch counts. It
+  returns the order ID and link. Generate a UUID for `requestId` and reuse it
+  with the same inputs if the request needs to be retried.
+- `update_order_status` sets the status of a saved order by ID.
+- `edit_order` updates only the fields you supply. Pass `null` to clear optional
+  text, dates or times. Supplied recipe or material lists replace those lists.
+- `delete_order` permanently removes a saved order and its lines. Confirm
+  the specific order before deleting. Use `update_order_status` to cancel an order
+  and keep it in your account.
+- `list_materials` optionally filters your packaging and supplies by name. Use
+  a result's `id` as `materialId` in `create_order`. `get_material` returns one
+  catalog entry and its price per usage unit.
+- `create_material` and `edit_material` take package prices in integer cents
+  and package quantities in the selected usage unit. Edits replace catalog
+  details; previous orders keep the material price saved with the order.
 
 Example structured ingredient:
 

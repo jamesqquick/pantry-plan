@@ -1,12 +1,12 @@
 import { isAPIError } from "better-auth/api";
 import type { Db } from "@/db";
 import { createAuth } from "@/lib/auth";
-import { getOAuthUrls, MCP_SCOPES } from "@/lib/oauth";
+import { getOAuthUrls, MCP_BASE_SCOPES } from "@/lib/oauth-config";
 import { authenticateMcpApiKey, getBearerToken } from "./api-keys";
 
 export function mcpAuthChallenge(baseURL: string, scope?: string) {
   const { resourceMetadata } = getOAuthUrls(baseURL);
-  return `Bearer resource_metadata="${resourceMetadata}", scope="${scope ?? MCP_SCOPES.join(" ")}", error="${scope ? "insufficient_scope" : "invalid_token"}", error_description="${scope ? "Reconnect Quick Pantry to grant the required permission." : "Connect your Quick Pantry account to continue."}"`;
+  return `Bearer resource_metadata="${resourceMetadata}", scope="${scope ?? MCP_BASE_SCOPES.join(" ")}", error="${scope ? "insufficient_scope" : "invalid_token"}", error_description="${scope ? "Reconnect Quick Pantry to grant the required permission." : "Connect your Quick Pantry account to continue."}"`;
 }
 
 export async function authenticateMcpRequest(db: Db, env: Cloudflare.Env, request: Request) {
@@ -15,7 +15,7 @@ export async function authenticateMcpRequest(db: Db, env: Cloudflare.Env, reques
   if (!token) return null;
   if (token.startsWith("pp_mcp_")) {
     const key = await authenticateMcpApiKey(db, authorization);
-    return key ? { userId: key.userId, scopes: [...MCP_SCOPES] } : null;
+    return key ? { userId: key.userId, scopes: MCP_BASE_SCOPES, grantedScopes: [] } : null;
   }
   try {
     return await createAuth(env).api.verifyMcpAccessToken({ body: { token } });

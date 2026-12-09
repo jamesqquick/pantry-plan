@@ -45,6 +45,25 @@ afterEach(() => {
 });
 
 describe("GroceryListDisplay", () => {
+  it("shows the recipe's known-cost subtotal below the ingredient details without order controls", () => {
+    const { container } = render(<GroceryListDisplay showActions={false} recipeEditHref="/recipes/bread/edit#recipe-ingredients" grocery={{
+      ...grocery,
+      issues: {
+        ...grocery.issues,
+        unmapped: [{ recipeId: "bread", recipeTitle: "Bread", displayText: "pinch of salt", quantity: 1, unit: "PINCH", batches: 1 }],
+      },
+    }} />);
+
+    expect(screen.getAllByText("$0.88")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    const subtotal = screen.getByText("Known-cost subtotal").parentElement;
+    expect(subtotal).toBe(container.firstElementChild?.lastElementChild);
+    expect(subtotal?.textContent).toContain("$0.88");
+    expect(screen.getByText("pinch of salt — Ingredient is not mapped.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit recipe ingredients" }).getAttribute("href")).toBe("/recipes/bread/edit#recipe-ingredients");
+  });
+
   it("keeps item prices unbroken and stacks them below details on small screens", () => {
     render(<GroceryListDisplay grocery={grocery} />);
 

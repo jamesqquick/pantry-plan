@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDb, ingredient, recipe, recipeIngredient } from "@/db";
 import { createTestDb } from "@/test/d1";
-import { loadOwnedOrderRecipeData, loadOwnedRecipeAvailability } from "./recipes";
+import { loadOwnedOrderRecipeData, loadOwnedRecipeAvailability, loadOwnedRecipeCostEstimate } from "./recipes";
 import { buildGroceryList } from "./aggregate";
+import { summarizeGroceryCost } from "./cost-estimate";
 
 let test: ReturnType<typeof createTestDb>;
 
@@ -20,6 +21,38 @@ beforeEach(() => {
 });
 
 afterEach(() => test.sqlite.close());
+
+describe("loadOwnedRecipeCostEstimate", () => {
+  it("prices the amount used in one batch and only returns it to the owner", async () => {
+    await test.db.insert(ingredient).values({
+      id: "flour", userId: "cook", name: "Flour", normalizedName: "flour", costBasisUnit: "G",
+      purchasePriceCents: 500, purchaseQuantity: 1000, purchaseUnit: "G", estimatedCentsPerBasisUnit: 0.5,
+    });
+    await test.db.insert(recipe).values({ id: "bread", userId: "cook", title: "Bread", servings: 8 });
+    await test.db.insert(recipeIngredient).values({
+      recipeId: "bread", ingredientId: "flour", displayText: "200 g flour", quantity: 200, unit: "G", sortOrder: 0,
+    });
+
+    const priced = await loadOwnedRecipeCostEstimate(test.db, "cook", "bread");
+    expect(priced?.totals).toMatchObject([{ name: "Flour", estimatedCostCents: 100 }]);
+    expect(summarizeGroceryCost(priced)).toEqual({ label: "Estimated total", cents: 100 });
+    await expect(loadOwnedRecipeCostEstimate(test.db, "other", "bread")).resolves.toBeNull();
+
+    await test.db.insert(recipeIngredient).values({
+      recipeId: "bread", displayText: "pinch of salt", quantity: 1, unit: "PINCH", sortOrder: 1,
+    });
+    const partial = await loadOwnedRecipeCostEstimate(test.db, "cook", "bread");
+    expect(partial?.issues.unmapped).toMatchObject([{ displayText: "pinch of salt" }]);
+    expect(summarizeGroceryCost(partial)).toEqual({ label: "Known-cost subtotal", cents: 100 });
+  });
+
+  it("does not treat a recipe without ingredients as free", async () => {
+    await test.db.insert(recipe).values({ id: "empty", userId: "cook", title: "Empty" });
+    const estimate = await loadOwnedRecipeCostEstimate(test.db, "cook", "empty");
+    expect(estimate?.totals).toEqual([]);
+    expect(summarizeGroceryCost(estimate)).toEqual({ label: "Cost estimate unavailable", cents: null });
+  });
+});
 
 it("combines the same grocery ingredient across recipe sections", async () => {
   await test.db.insert(ingredient).values({

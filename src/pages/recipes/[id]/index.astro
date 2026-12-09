@@ -5,12 +5,14 @@ import AppLayout from "@/layouts/AppLayout.astro";
 import PageBackLink from "@/components/ui/PageBackLink.astro";
 import RecipeActions from "@/components/recipes/RecipeActions";
 import { RecipeCookMode } from "@/components/recipes/RecipeCookMode";
+import RecipeCostEstimate from "@/components/recipes/RecipeCostEstimate.astro";
 import RecipeDetail from "@/components/recipes/RecipeDetail.astro";
 import { RecipeVisibilityToast } from "@/components/recipes/RecipeVisibilityToast";
 import { TagBadge } from "@/components/ui/TagBadge";
 import { renderMarkdownToHtml } from "@/features/markdown/render-markdown";
 import { ownerRecipeImageUrl } from "@/lib/recipes/recipe-photos";
 import { getRecipeTiming } from "@/lib/recipes/recipe-timing";
+import { loadOwnedRecipeCostEstimate } from "@/lib/grocery/recipes";
 import {
   createDb,
   ingredient,
@@ -41,8 +43,7 @@ if (recipeRows.length === 0) {
 const r = recipeRows[0]!;
 const imageUrl = ownerRecipeImageUrl(r);
 
-// Fire the three related queries in parallel.
-const [ingredients, instructions, tags] = await Promise.all([
+const [ingredients, instructions, tags, costEstimate] = await Promise.all([
   db
     .select({
       id: recipeIngredient.id,
@@ -74,6 +75,7 @@ const [ingredients, instructions, tags] = await Promise.all([
     .innerJoin(tag, eq(recipeTag.tagId, tag.id))
     .where(eq(recipeTag.recipeId, id))
     .orderBy(asc(tag.name)),
+  loadOwnedRecipeCostEstimate(db, user.id, r.id),
 ]);
 
 // Bump lastViewedAt in the background (non-blocking "best effort").
@@ -148,6 +150,7 @@ const steps = instructions.map((instruction) => instruction.text);
         />
       </section>
     )}
+    <RecipeCostEstimate grocery={costEstimate} recipeId={r.id} />
   </RecipeDetail>
   <RecipeVisibilityToast client:load recipeId={r.id} />
 </AppLayout>

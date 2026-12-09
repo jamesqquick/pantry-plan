@@ -8,7 +8,15 @@ import {
 } from "@/features/meal-plan/meal-plan.schemas";
 import { parseDateString } from "@/lib/meal-plan/week-dates";
 import { plannedMeal, recipe } from "@/db";
+import { MEAL_PLANNING_ENABLED } from "@/features/meal-plan/availability";
 import { getDb, requireUser } from "./_shared";
+
+function requireMealPlanning(ctx: Parameters<typeof requireUser>[0]) {
+  if (!MEAL_PLANNING_ENABLED) {
+    throw new ActionError({ code: "NOT_FOUND", message: "Meal planning is unavailable." });
+  }
+  return requireUser(ctx);
+}
 
 export const mealPlan = {
   /**
@@ -18,7 +26,7 @@ export const mealPlan = {
   upsert: defineAction({
     input: upsertPlannedMealSchema,
     handler: async (input, ctx) => {
-      const user = requireUser(ctx);
+      const user = requireMealPlanning(ctx);
       const db = getDb();
       const date = parseDateString(input.date);
 
@@ -64,7 +72,7 @@ export const mealPlan = {
   update: defineAction({
     input: updatePlannedMealSchema,
     handler: async (input, ctx) => {
-      const user = requireUser(ctx);
+      const user = requireMealPlanning(ctx);
       const db = getDb();
 
       const existingRows = await db
@@ -120,7 +128,7 @@ export const mealPlan = {
     accept: "form",
     input: plannedMealIdSchema,
     handler: async (input, ctx) => {
-      const user = requireUser(ctx);
+      const user = requireMealPlanning(ctx);
       const db = getDb();
 
       const existing = await db
@@ -146,7 +154,7 @@ export const mealPlan = {
   move: defineAction({
     input: movePlannedMealSchema,
     handler: async (input, ctx) => {
-      const user = requireUser(ctx);
+      const user = requireMealPlanning(ctx);
       const db = getDb();
 
       const existing = await db

@@ -2,7 +2,7 @@ import type { APIContext, MiddlewareHandler } from "astro";
 import { inspect } from "node:util";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { createDb, recipe, session } from "@/db";
+import { createDb, plannedMeal, recipe, session } from "@/db";
 import { getDatabaseBudget } from "@/lib/database-timeout";
 import { DATABASE_UNAVAILABLE_MESSAGE, DATABASE_WRITE_UNCERTAIN_MESSAGE } from "@/lib/database-unavailable";
 import * as auth from "@/lib/auth";
@@ -11,6 +11,7 @@ import { ACTION_RPC_ROUTE_PATTERN } from "../node_modules/astro/dist/actions/con
 import { getActionContext } from "../node_modules/astro/dist/actions/runtime/server.js";
 import { fetchStateSymbol } from "../node_modules/astro/dist/core/constants.js";
 import { recipes } from "./actions/recipes";
+import { mealPlan } from "./actions/meal-plan";
 import { onRequest } from "./middleware";
 import { ALL } from "./pages/api/auth/[...all]";
 
@@ -99,6 +100,39 @@ async function signUp() {
 }
 
 describe("browser session middleware", () => {
+  it.each(["/meal-plan", "/meal-plan/", "/meal-plan/2026-09-06?view=groceries"])(
+    "hides %s without rendering the planner",
+    async (path) => {
+      const { context, next } = request(path, { headers: { cookie: await signUp() } });
+      expect(await onRequest(context, next)).toMatchObject({ status: 404 });
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
+
+  it("blocks every meal plan action and preserves the saved entries", async () => {
+    const cookie = await signUp();
+    const result = await auth.createAuth(runtime.env).api.getSession({ headers: new Headers({ cookie }) });
+    const { context } = request("/meal-plan");
+    context.locals.user = result!.user as App.Locals["user"];
+    await test.db.insert(plannedMeal).values({
+      id: "saved", userId: result!.user.id, date: new Date("2026-09-06T00:00:00Z"),
+      mealSlot: "DINNER", customLabel: "Keep",
+    });
+    const before = await test.db.select().from(plannedMeal);
+    const form = new FormData();
+    form.set("id", "saved");
+    const attempts = [
+      mealPlan.upsert.orThrow.call(context, { date: "2026-09-06", mealSlot: "DINNER", customLabel: "New" }),
+      mealPlan.update.orThrow.call(context, { id: "saved", customLabel: "Changed" }),
+      mealPlan.move.orThrow.call(context, { id: "saved", date: "2026-09-07", mealSlot: "DINNER" }),
+      mealPlan.delete.orThrow.call(context, form),
+    ];
+    for (const outcome of await Promise.allSettled(attempts)) {
+      expect(outcome).toMatchObject({ status: "rejected", reason: { code: "NOT_FOUND" } });
+    }
+    expect(await test.db.select().from(plannedMeal)).toEqual(before);
+  });
+
   it.each(["/", "/login", "/register", "/forgot-password", "/reset-password", "/privacy", "/terms", "/support"])(
     "renders %s without initializing auth when D1 is unavailable and no session cookie exists",
     async (path) => {

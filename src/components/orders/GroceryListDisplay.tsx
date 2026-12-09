@@ -1,14 +1,11 @@
 import { useState } from "react";
 import { formatDollars } from "@/lib/money";
 import {
-  toDisplayUnits,
+  groceryRowDisplay,
   formatDisplayQty,
 } from "@/lib/grocery/display-units";
-import {
-  costBasisToCanonicalDisplay,
-  costBasisToCanonicalQuantity,
-} from "@/lib/grocery/cost-basis-units";
 import type { GroceryListResult } from "@/lib/grocery/aggregate";
+import { summarizeGroceryCost } from "@/lib/grocery/cost-estimate";
 
 type GroceryRow = GroceryListResult["totals"][number];
 
@@ -16,26 +13,8 @@ interface GroceryListDisplayProps {
   grocery: GroceryListResult;
   showCost?: boolean;
   showTotal?: boolean;
-}
-
-function formatIngredientLine(row: GroceryRow): { text: string; reason?: string } {
-  const canonicalUnit = costBasisToCanonicalDisplay(row.basisUnit);
-  const canonicalQty = costBasisToCanonicalQuantity(
-    row.totalBasisQty,
-    row.basisUnit,
-  );
-  const display = toDisplayUnits({
-    canonicalQty,
-    canonicalUnit,
-    ingredient: {
-      preferredDisplayUnit: row.preferredDisplayUnit ?? "AUTO",
-      purchaseUnit: row.purchaseUnit,
-      gramsPerCup: row.gramsPerCup ?? null,
-      gramsPerEach: row.gramsPerEach ?? null,
-      cupsPerEach: row.cupsPerEach ?? null,
-    },
-  });
-  return { text: display.displayText, reason: display.reason };
+  showActions?: boolean;
+  recipeEditHref?: string;
 }
 
 function batchContext(batches: number): string {
@@ -62,11 +41,11 @@ function buildPlainTextList(
   showCost: boolean,
 ): string {
   const lines = grocery.totals.map((row) => {
-    const display = formatIngredientLine(row);
+    const display = groceryRowDisplay(row);
     const reason = display.reason ? ` — ${display.reason}` : "";
     const cost = showCost && row.estimatedCostCents != null ? ` — ${formatDollars(row.estimatedCostCents)}` : "";
     const sources = row.sources.length > 0 ? ` — From ${sourceContext(row.sources)}` : "";
-    return `${row.name} — ${display.text}${reason}${cost}${sources}`;
+    return `${row.name} — ${display.displayText}${reason}${cost}${sources}`;
   });
 
   for (const issue of grocery.issues.unmapped) {
@@ -86,19 +65,9 @@ function buildPlainTextList(
     }
   }
 
-  const hasPricedRows = grocery.totals.some((row) => row.estimatedCostCents != null);
-  const hasExcludedLines = grocery.totals.some((row) => row.estimatedCostCents == null) ||
-    grocery.issues.unmapped.length > 0 ||
-    grocery.issues.missingQuantityOrUnit.length > 0 ||
-    grocery.issues.missingCost.length > 0 ||
-    grocery.issues.cannotConvert.some((issue) => issue.kind !== "cannot-combine");
   if (showCost && (grocery.totals.length > 0 || lines.length > 0)) {
-    if (!hasPricedRows || grocery.totalEstimatedCostCents == null) {
-      lines.push("Cost estimate unavailable");
-    } else {
-      const label = hasExcludedLines ? "Known-cost subtotal" : "Estimated total";
-      lines.push(`${label}: ${formatDollars(grocery.totalEstimatedCostCents)}`);
-    }
+    const { label, cents } = summarizeGroceryCost(grocery);
+    lines.push(cents === null ? label : `${label}: ${formatDollars(cents)}`);
   }
 
   return lines.join("\n");
@@ -108,6 +77,8 @@ export function GroceryListDisplay({
   grocery,
   showCost = true,
   showTotal = true,
+  showActions = true,
+  recipeEditHref,
 }: GroceryListDisplayProps) {
   const [copied, setCopied] = useState(false);
 
@@ -142,22 +113,17 @@ export function GroceryListDisplay({
     );
   }
 
-  const hasPricedRows = grocery.totals.some((row) => row.estimatedCostCents != null);
-  const hasExcludedLines = grocery.totals.some((row) => row.estimatedCostCents == null) ||
-    grocery.issues.unmapped.length > 0 ||
-    grocery.issues.missingQuantityOrUnit.length > 0 ||
-    grocery.issues.missingCost.length > 0 ||
-    grocery.issues.cannotConvert.some((issue) => issue.kind !== "cannot-combine");
-  const costLabel = !hasPricedRows || grocery.totalEstimatedCostCents == null
-    ? "Cost estimate unavailable"
-    : hasExcludedLines
-      ? "Known-cost subtotal"
-      : "Estimated total";
+  const { label: costLabel, cents: totalCents } = summarizeGroceryCost(grocery);
+
+  function issueContext(issue: { recipeId: string; recipeTitle: string; batches: number; displayText: string }) {
+    if (recipeEditHref) return issue.displayText;
+    return <><a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>{` (${batchContext(issue.batches)}): ${issue.displayText}`}</>;
+  }
 
   return (
     <div className="space-y-4">
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-2">
+      {showActions && <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={handleCopy}
@@ -204,13 +170,13 @@ export function GroceryListDisplay({
           </svg>
           Share
         </button>
-      </div>
+      </div>}
 
       {/* Ingredient list */}
       {grocery.totals.length > 0 && (
         <ul className="divide-y divide-border border-y border-border">
           {grocery.totals.map((row) => {
-            const display = formatIngredientLine(row);
+            const display = groceryRowDisplay(row);
             return (
               <li
                 key={row.groupKey}
@@ -218,7 +184,7 @@ export function GroceryListDisplay({
               >
                 <div className="min-w-0">
                   <p className="break-words font-medium [overflow-wrap:anywhere]">
-                    {row.name}{" "}<span className="font-normal text-muted-foreground">({display.text})</span>
+                    {row.name}{" "}<span className="font-normal text-muted-foreground">({display.displayText})</span>
                   </p>
                   {display.reason && (
                     <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -247,8 +213,7 @@ export function GroceryListDisplay({
                 <ul className="mt-1 list-inside list-disc space-y-1">
                   {grocery.issues.unmapped.map((issue, index) => (
                     <li key={`${issue.recipeId}:unmapped:${index}`}>
-                      <a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>
-                      {` (${batchContext(issue.batches)}): ${issue.displayText} — Ingredient is not mapped.`}
+                      {issueContext(issue)} — Ingredient is not mapped.
                     </li>
                   ))}
                 </ul>
@@ -260,8 +225,7 @@ export function GroceryListDisplay({
                 <ul className="mt-1 list-inside list-disc space-y-1">
                   {grocery.issues.missingQuantityOrUnit.map((issue, index) => (
                     <li key={`${issue.recipeId}:measurement:${index}`}>
-                      <a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>
-                      {` (${batchContext(issue.batches)}): ${issue.displayText} — Add a recipe quantity and unit.`}
+                      {issueContext(issue)} — Add a recipe quantity and unit.
                     </li>
                   ))}
                 </ul>
@@ -273,8 +237,7 @@ export function GroceryListDisplay({
                 <ul className="mt-1 list-inside list-disc space-y-1">
                   {visibleConversionIssues.map((issue, index) => (
                     <li key={`${issue.recipeId}:${issue.groupKey ?? issue.kind}:${index}`}>
-                      <a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>
-                      {` (${batchContext(issue.batches)}): ${issue.displayText} — ${issue.reason}`}
+                      {issueContext(issue)} — {issue.reason}
                     </li>
                   ))}
                 </ul>
@@ -294,6 +257,9 @@ export function GroceryListDisplay({
               </div>
             )}
           </div>
+          {recipeEditHref && (grocery.issues.unmapped.length > 0 || grocery.issues.missingQuantityOrUnit.length > 0 || visibleConversionIssues.length > 0) && (
+            <a href={recipeEditHref} className="mt-3 inline-block underline underline-offset-2">Edit recipe ingredients</a>
+          )}
         </section>
       )}
 
@@ -303,9 +269,9 @@ export function GroceryListDisplay({
           <span className="text-sm font-medium text-card-foreground">
             {costLabel}
           </span>
-          {hasPricedRows && grocery.totalEstimatedCostCents != null && (
+          {totalCents !== null && (
             <span className="min-w-0 text-right font-display text-lg tabular-nums text-primary-on-card [overflow-wrap:anywhere]">
-              {formatDollars(grocery.totalEstimatedCostCents)}
+              {formatDollars(totalCents)}
             </span>
           )}
         </div>

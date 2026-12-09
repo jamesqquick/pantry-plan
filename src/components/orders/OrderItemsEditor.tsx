@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { OrderEditorHeader, OrderSectionHeading } from "./OrderEditorHeader";
 import { OrderItemPicker } from "./OrderItemPicker";
 import {
   Select,
@@ -9,8 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { ORDER_ITEM_BATCH_VALUES } from "@/features/orders/orders.schemas";
-import { incompatibleGroupReason } from "@/lib/grocery/aggregate";
-import type { RecipeAvailability, RecipeAvailabilityNotice } from "@/lib/grocery/recipes";
+import type { RecipeAvailability } from "@/lib/grocery/recipes";
 
 function batchLabel(v: number): string {
   return v === 0.5 ? "½" : String(v);
@@ -30,50 +30,9 @@ export function OrderItemsEditor({
   items,
   onChange,
 }: OrderItemsEditorProps) {
+  const headingId = useId();
   const nextRowKey = useRef(items.length);
   const [rowKeys, setRowKeys] = useState(() => items.map((_, index) => index));
-  const selectedRecipes = items.flatMap((row) => {
-    const selected = recipeOptions.find((recipe) => recipe.id === row.recipeId);
-    return selected ? [selected] : [];
-  });
-  const unavailableRecipes = [...new Set(
-    selectedRecipes.filter((recipe) => recipe.availability.status === "unavailable").map((recipe) => recipe.title),
-  )];
-  const noticesByKey = new Map<string, RecipeAvailabilityNotice & { recipeTitles: string[] }>();
-  const groupsByIngredient = new Map<string, Array<{
-    group: NonNullable<RecipeAvailability["quantityGroups"]>[number];
-    recipeTitle: string;
-  }>>();
-
-  function addNotice(recipeTitle: string, notice: RecipeAvailabilityNotice) {
-    const key = `${notice.code}\u0000${notice.href ?? ""}\u0000${notice.message}`;
-    const existing = noticesByKey.get(key);
-    if (existing) {
-      if (!existing.recipeTitles.includes(recipeTitle)) existing.recipeTitles.push(recipeTitle);
-    } else {
-      noticesByKey.set(key, { ...notice, recipeTitles: [recipeTitle] });
-    }
-  }
-
-  for (const recipe of selectedRecipes) {
-    for (const notice of recipe.availability.notices) addNotice(recipe.title, notice);
-    if (recipe.availability.status !== "checked") continue;
-    for (const group of recipe.availability.quantityGroups ?? []) {
-      const previousGroups = groupsByIngredient.get(group.ingredientId) ?? [];
-      for (const previous of previousGroups) {
-        if (previous.group.basisUnit === group.basisUnit) continue;
-        const notice: RecipeAvailabilityNotice = {
-          code: "cannot-combine",
-          message: incompatibleGroupReason(previous.group.basisUnit, group.basisUnit, group),
-          href: `/ingredients/${group.ingredientId}`,
-        };
-        addNotice(previous.recipeTitle, notice);
-        addNotice(recipe.title, notice);
-      }
-      previousGroups.push({ group, recipeTitle: recipe.title });
-      groupsByIngredient.set(group.ingredientId, previousGroups);
-    }
-  }
 
   function addRow() {
     setRowKeys((keys) => [...keys, nextRowKey.current++]);
@@ -93,30 +52,10 @@ export function OrderItemsEditor({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-foreground">
-          Recipes & batches
-        </h2>
-        <Button type="button" variant="secondary" size="sm" onClick={addRow} className="min-h-11">
-          {/* Lucide Plus */}
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="mr-1 h-3.5 w-3.5"
-            aria-hidden="true"
-          >
-            <path d="M12 5v14" />
-            <path d="M5 12h14" />
-          </svg>
-          Add recipe
-        </Button>
-      </div>
+    <section aria-labelledby={headingId} className="min-w-0 space-y-3 border-t border-border pt-6">
+      <OrderEditorHeader actionLabel="Add recipe" onAction={addRow}>
+        <OrderSectionHeading id={headingId}>Recipes &amp; batches</OrderSectionHeading>
+      </OrderEditorHeader>
 
       {items.length === 0 ? (
         <p className="text-body text-muted-foreground">
@@ -199,29 +138,7 @@ export function OrderItemsEditor({
           })}
         </div>
       )}
-
-      {(unavailableRecipes.length > 0 || noticesByKey.size > 0) && (
-        <section className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-body text-amber-800 dark:border-amber-800/30 dark:bg-amber-900/10 dark:text-amber-300">
-          <h3 className="font-medium">Ingredient availability</h3>
-          {unavailableRecipes.length > 0 && (
-            <p role="status">
-              Availability for {unavailableRecipes.join(", ")} could not be checked. Cost and conversion details may be incomplete.
-            </p>
-          )}
-          {noticesByKey.size > 0 && (
-            <ul className="list-inside list-disc space-y-1">
-              {[...noticesByKey.entries()].map(([key, notice]) => (
-                <li key={key}>
-                  {notice.recipeTitles.join(", ")}: {notice.href ? (
-                    <a href={notice.href} className="underline underline-offset-2">{notice.message}</a>
-                  ) : notice.message}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-    </div>
+    </section>
   );
 }
 

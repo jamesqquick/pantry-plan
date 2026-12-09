@@ -5,6 +5,7 @@ export async function withSafeActionError<T>(
   operation: string,
   message: string,
   action: () => Promise<T>,
+  { redactCause = false }: { redactCause?: boolean } = {},
 ): Promise<T> {
   try {
     return await action();
@@ -14,7 +15,7 @@ export async function withSafeActionError<T>(
       throw cause;
     }
 
-    console.error(`Unexpected error in ${operation}`, cause);
+    console.error(`Unexpected error in ${operation}`, redactCause ? "Details redacted" : cause);
     throw new ActionError({ code: "INTERNAL_SERVER_ERROR", message });
   }
 }

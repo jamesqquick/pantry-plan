@@ -2,7 +2,7 @@
 
 This package connects ChatGPT to the hosted [Quick Pantry](https://quickpantry.app)
 MCP server. Any signed-in Quick Pantry user can authorize their own account with
-OAuth. Recipe details and meal-plan links appear in normal ChatGPT responses.
+OAuth. Recipe and order links appear in normal ChatGPT responses.
 
 Publisher: James Quick. Source: [jamesqquick/pantry-plan](https://github.com/jamesqquick/pantry-plan).
 
@@ -48,25 +48,41 @@ does not validate the complete OpenAI package.
 
 | Scope | Tools |
 | --- | --- |
-| `recipes:read` | `search_recipes`, `get_recipe` |
-| `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe` |
-| `meal-plans:write` | `create_weekly_meal_plan` |
+| `recipes:read` | `search_recipes`, `search_ingredients`, `get_recipe`, `get_ingredient` |
+| `recipes:write` | `create_recipe`, `import_recipe_from_url`, `edit_recipe`, `create_ingredient`, `edit_ingredient`, `delete_ingredient` |
+| `orders:read` | `list_orders`, `get_order`, `get_order_grocery_list`, `list_materials`, `get_material` |
+| `orders:write` | `create_order`, `edit_order`, `delete_order`, `update_order_status`, `create_material`, `edit_material` |
+| `customers:read` | `search_customers`; also required with `orders:write` to attach a profile to an order |
+| `customers:write` | `create_customer`, `edit_customer` |
 | `offline_access` | Allows refresh tokens for the user's OAuth grant. |
+
+Existing order grants also apply to the materials catalog. Clients with
+`orders:read` can read catalog data; clients with `orders:write` can create
+and edit materials. Existing `orders:write` grants also allow editing and
+deleting saved orders.
+
+Customer profile permissions are separate. Existing OAuth connections must
+approve the requested customer permission before using the new tools. MCP keys
+can still work with orders but cannot access customer profile tools or attach
+profiles. Detaching a profile only requires `orders:write`.
 
 Search is limited to the connected account's recipes. Natural-language semantic
 search depends on the account's feature availability; title matching is the
 fallback. Recipe writes use structured ingredients. Editing a supplied ingredient
-or instruction list replaces that whole list. Quick Pantry weeks start on Sunday.
-Creating a weekly meal plan replaces the entire selected week, so the request must
-specify the intended meals.
+or instruction list replaces that whole list.
 
 Recipe creation and editing accept optional `tags` as tag names, reusing or
 creating tags within the connected account. Editing `tags` replaces all tags;
 an empty array clears them, and omitting the field leaves them unchanged.
 Recipe reads and edit results include the saved tag names.
 
-The plugin cannot delete recipes, rename or delete tags, manage pantry ingredient records,
-manage orders or grocery lists, or make purchases.
+Order summaries omit customer contact and delivery details. The detail tool
+returns the saved order snapshot, not the live profile. Order creation saves a
+draft. The plugin can edit saved orders and permanently delete a specific order after confirmation.
+Use a status update to cancel an order and keep it on record. The plugin cannot
+delete recipes or make purchases. Saved order grocery lists and estimated costs
+are available with `get_order_grocery_list`. The tool reports missing prices and
+keeps estimated costs separate from what the customer was charged.
 
 ## Hosted OAuth setup
 
@@ -79,7 +95,7 @@ manage orders or grocery lists, or make purchases.
 | Token endpoint authentication | `none` |
 | Authorization flow | Authorization code with PKCE `S256` |
 | Refresh | Refresh-token grant with `offline_access` |
-| Requested scopes | `recipes:read recipes:write meal-plans:write offline_access` |
+| Base scopes | `recipes:read recipes:write orders:read orders:write offline_access` |
 
 The package relies on OAuth discovery for authorization and token endpoints.
 Apply the application's committed D1 migrations to the target database before
@@ -102,7 +118,7 @@ After deployment, check these public endpoints:
 
 | Endpoint | Expected result |
 | --- | --- |
-| `/.well-known/oauth-protected-resource/mcp` | Resource `https://quickpantry.app/mcp`, authorization server `https://quickpantry.app/api/auth`, and the three MCP scopes. |
+| `/.well-known/oauth-protected-resource/mcp` | Resource `https://quickpantry.app/mcp`, authorization server `https://quickpantry.app/api/auth`, and the six MCP scopes. |
 | `/.well-known/oauth-authorization-server/api/auth` | Matching issuer, authorization and token endpoints, PKCE `S256`, and token authentication method `none`; no registration endpoint. |
 | `/mcp` without a bearer token | `401` with a `WWW-Authenticate` challenge pointing at protected-resource metadata. |
 | `/privacy`, `/terms`, `/support` | Public pages identifying Quick Pantry and its publisher. |
@@ -116,8 +132,8 @@ client can ask the user to reconnect.
 
 Users sign in at [Quick Pantry login](https://quickpantry.app/login), review the
 requested permissions, and authorize their account. They can revoke the OAuth
-connection from **Profile**. Existing MCP keys are a separate connection method;
-the public ChatGPT package uses OAuth.
+connection from **Profile**. Existing ChatGPT connections must reconnect to
+grant order permissions. MCP keys can also use the order tools.
 
 ## Prepare reviewer access
 
@@ -138,20 +154,20 @@ account. Both should serve 2 people, and their notes should initially say
 | Tomato pasta | 200 g pasta; 1 cup tomato sauce; 1 tsp olive oil | Cook the pasta according to its package instructions. Warm the tomato sauce with the olive oil. Drain the pasta and combine it with the sauce. |
 
 Keep fixture titles unique so title search finds them without semantic search.
-Use a disposable week for the meal-plan case. Restore fixture notes and that
-week's sample data before repeating the walkthrough, and keep the reviewer account
-available for subsequent reviews.
+Restore fixture notes and remove the sample order before repeating the
+walkthrough. Keep the reviewer account available for subsequent reviews.
 
 ## Review cases
 
-`plugin.json` contains exactly five positive and three negative cases under
+`plugin.json` contains seven positive and three negative cases under
 `extensions.com.openai.review.test_cases`. Each includes a prompt and expected
 outcome; positive cases also name the expected tools. Together the positive cases
-cover all six tools. These are test definitions, not a record of executed ChatGPT
+cover all ten tools. These are test definitions, not a record of executed ChatGPT
 tests.
 
-Run all eight cases in ChatGPT with the reviewer account before submitting.
-Check the saved recipes and meal plan in Quick Pantry as well as the chat's
+Run all ten cases in ChatGPT with the reviewer account before submitting. Run
+the draft order case before the grocery list and status update cases. Check the
+saved recipes and order in Quick Pantry as well as the chat's
 response. Record the actual outcomes. Demonstrate the cases and authorization
 flow in a video walkthrough, then provide a reviewer-accessible recording URL in
 **Review details**. The package omits `demo_recording_url` until a real recording
@@ -181,7 +197,7 @@ exists; it can be added to the manifest for a later upload.
     exact text. The handler returns `404` when unset. The challenge is deployment
     configuration, not a file in this package.
 6. Authorize the reviewer account, finish the tool scan, and resolve required
-   connection, metadata, or tool findings. Confirm that exactly the six supported
+   connection, metadata, or tool findings. Confirm that exactly the ten supported
    tools are discovered.
 7. Run the review cases, record the walkthrough, enter private reviewer access
    details, and save the review information. The publisher's account verification,

@@ -10,13 +10,13 @@ const optionalText = (max: number) => z.string().trim().max(max).nullable().opti
 
 export const materialProductUrlSchema = optionalText(2048).pipe(
   z.url({ protocol: /^https?$/, error: "Enter a full http:// or https:// product URL." }).nullable(),
-);
+).describe("Full http:// or https:// product URL.");
 
 const materialFields = {
   name: z.string().trim().min(1, "Material name is required.").max(120),
   category: z.enum(MATERIAL_CATEGORIES),
   usageUnit: z.enum(MATERIAL_UNITS),
-  packageQuantity: materialQuantitySchema,
+  packageQuantity: materialQuantitySchema.describe("Amount in the usage unit. Very small amounts may be rejected if the resulting unit price is too large."),
   packagePriceCents: z.number().int().min(0).max(100_000_000),
   supplier: optionalText(120),
   productUrl: materialProductUrlSchema,
@@ -27,14 +27,11 @@ export const materialCreateSchema = z.object(materialFields).refine(
   (value) => Number.isSafeInteger(Math.round(value.packagePriceCents / value.packageQuantity * 1_000_000)),
   { path: ["packageQuantity"], message: "Package amount is too small for this price." },
 );
-export const materialUpdateSchema = z.object({ id: z.string().min(1).max(100), ...materialFields })
-  .refine(
-    (value) => Number.isSafeInteger(Math.round(value.packagePriceCents / value.packageQuantity * 1_000_000)),
-    { path: ["packageQuantity"], message: "Package amount is too small for this price." },
-  );
+export const materialIdSchema = z.string().min(1).max(100);
+export const materialUpdateSchema = materialCreateSchema.safeExtend({ id: materialIdSchema });
 
 export const orderMaterialSchema = z.object({
-  materialId: z.string().min(1).max(100),
+  materialId: materialIdSchema,
   quantity: materialQuantitySchema,
 });
 export const orderMaterialsSchema = z.array(orderMaterialSchema).max(100)

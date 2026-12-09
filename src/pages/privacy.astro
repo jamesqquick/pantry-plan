@@ -10,7 +10,7 @@ export const prerender = true;
 >
   <p>
     Quick Pantry is maintained by James Quick and hosted on Cloudflare. Your
-    recipes, ingredients, orders, and meal plans are private to your account.
+    recipes, ingredients, orders, customer profiles, and meal plans are private to your account.
   </p>
 
   <section aria-labelledby="account-data">
@@ -45,9 +45,14 @@ export const prerender = true;
     <p>
       An MCP connection lets your chosen AI client request data and actions for
       your account. With your OAuth grant, supported tools can search and read
-      recipes, create or edit recipes, import a recipe URL, and replace a weekly
-      meal plan. Tool results pass to the connected AI client, whose own privacy
-      terms apply to the data it receives.
+      recipes, create or edit recipes, and import a recipe URL. A client with
+      OAuth order permissions or an MCP key can also
+      create drafts, update order status, and read orders, including saved
+      customer contact and delivery details. Separate customer profile permissions
+      let an OAuth client search, create, or edit profiles with names, phone numbers,
+      and email addresses. An AI client with order access reads the contact details
+      saved on the order, not the live customer profile. Tool results pass to the
+      connected AI client, whose own privacy terms apply to the data it receives.
     </p>
     <p>
       You can revoke OAuth connections and MCP keys from <a href="/profile">Profile</a>.
