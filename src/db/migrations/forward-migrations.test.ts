@@ -81,6 +81,99 @@ it("keeps existing and new recipes private and reserves assigned slugs after unp
     .toThrow(/UNIQUE constraint failed: Recipe.publicSlug/);
 });
 
+it("applies the expense migrations without changing existing customers, orders, or costing data", () => {
+  const db = databaseBefore("0021_expenses.sql");
+  db.exec(`
+    INSERT INTO user (id, name, email, createdAt, updatedAt) VALUES
+      ('cook', 'Cook', 'cook@example.test', 1, 1);
+    INSERT INTO Ingredient (id, userId, name, normalizedName, costBasisUnit, estimatedCentsPerBasisUnit)
+      VALUES ('flour', 'cook', 'Flour', 'flour', 'G', 0.3995);
+    INSERT INTO Material (id, userId, name, category, usageUnit, packageQuantity, packagePriceCents)
+      VALUES ('box', 'cook', 'Box', 'packaging', 'each', 10, 2500);
+    INSERT INTO Recipe (id, userId, title) VALUES ('bread', 'cook', 'Bread');
+    INSERT INTO RecipeIngredient (id, recipeId, ingredientId, displayText, rawText, quantity, unit, sortOrder)
+      VALUES ('recipe-flour', 'bread', 'flour', '500 g flour', '500 g flour', 500, 'G', 0);
+    INSERT INTO Customer (id, userId, name, searchName) VALUES ('customer', 'cook', 'Baker', 'baker');
+    INSERT INTO "Order" (id, userId, customerId, totalCostCents) VALUES ('order', 'cook', 'customer', 1175);
+    INSERT INTO OrderItem (id, orderId, recipeId, batches) VALUES ('order-bread', 'order', 'bread', 2);
+    INSERT INTO OrderMaterial (id, orderId, materialId, name, usageUnit, unitCostCents, quantity)
+      VALUES ('order-box', 'order', 'box', 'Box', 'each', 250, 2);
+  `);
+  const queries = [
+    "user", "Customer", "Ingredient", "Material", "Recipe", "RecipeIngredient", "Order", "OrderItem", "OrderMaterial",
+  ].map((table) => db.prepare(`SELECT * FROM "${table}" ORDER BY id`));
+  const existingRows = queries.map((query) => query.all());
+
+  for (const migration of ["0021_expenses.sql", "0022_expense_categories.sql", "0023_expense_service.sql", "0024_expense_item_category_lookup.sql"]) {
+    applyMigration(db, migration);
+  }
+
+  expect(queries.map((query) => query.all())).toEqual(existingRows);
+  expect(db.prepare("SELECT * FROM Expense").all()).toEqual([]);
+  expect(db.prepare("SELECT * FROM ExpenseItem").all()).toEqual([]);
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
+
+it("adds seeded categories without reclassifying existing expense items", () => {
+  const migration = "0022_expense_categories.sql";
+  const db = databaseBefore(migration);
+  db.exec(`
+    INSERT INTO user (id, name, email, createdAt, updatedAt)
+      VALUES ('cook', 'Cook', 'cook@example.test', 1, 1);
+    INSERT INTO Expense (id, userId, transactionTotalMinor) VALUES ('purchase', 'cook', 2500);
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, lineTotalMinor, isBusiness)
+      VALUES ('line', 'purchase', 0, 'Flour', 2500, 1);
+  `);
+  const purchase = db.prepare("SELECT * FROM Expense").get();
+  const line = db.prepare("SELECT * FROM ExpenseItem").get();
+
+  applyMigration(db, migration);
+
+  expect(db.prepare("SELECT * FROM Expense").get()).toEqual(purchase);
+  expect(db.prepare("SELECT * FROM ExpenseItem").get()).toEqual({ ...line, categoryId: null });
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+
+  const categories = db.prepare("SELECT * FROM ExpenseCategory ORDER BY id");
+  const seeded = categories.all();
+  expect(seeded).toHaveLength(10);
+  const seed = readFileSync(path.join(migrationsDir, migration), "utf8")
+    .split("--> statement-breakpoint")
+    .find((statement) => statement.trimStart().startsWith("INSERT INTO `ExpenseCategory`"));
+  expect(seed).toBeDefined();
+  db.exec(seed!);
+  expect(categories.all()).toEqual(seeded);
+});
+
+it("retains earlier expense records, categories, and assignment guards after the service migration", () => {
+  const migration = "0023_expense_service.sql";
+  const db = databaseBefore(migration);
+  db.exec(`
+    INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test');
+    INSERT INTO Expense (id, userId, status, transactionTotalMinor, businessTotalMinor)
+      VALUES ('purchase', 'cook', 'confirmed', 2500, 2500);
+    INSERT INTO ExpenseCategory (id, userId, name, normalizedName)
+      VALUES ('flour', 'cook', 'Flour', 'flour');
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, categoryId, lineTotalMinor)
+      VALUES ('line', 'purchase', 0, 'flour', 2500);
+    UPDATE ExpenseCategory SET archivedAt = 1 WHERE id = 'flour';
+  `);
+  const purchase = db.prepare("SELECT * FROM Expense").get();
+  const line = db.prepare("SELECT * FROM ExpenseItem").get();
+  const categories = db.prepare("SELECT * FROM ExpenseCategory ORDER BY id").all();
+
+  applyMigration(db, migration);
+
+  expect(db.prepare("SELECT * FROM Expense").get())
+    .toEqual({ ...purchase, revision: "", sharedAdjustments: null, reportedTotals: null });
+  expect(db.prepare("SELECT * FROM ExpenseItem").get())
+    .toEqual({ ...line, adjustments: null, allocatedTotalMinor: null, reportedLineTotalMinor: 2500 });
+  expect(db.prepare("SELECT * FROM ExpenseCategory ORDER BY id").all()).toEqual(categories);
+  expect(() => db.exec(`
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, categoryId) VALUES ('new', 'purchase', 1, 'flour')
+  `)).toThrow(/Expense category is unavailable/);
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
+
 it("lets the running Worker choose ChatGPT scopes without changing existing consent or orders", () => {
   const migration = "0019_mcp_order_requests.sql";
   const db = databaseBefore(migration);

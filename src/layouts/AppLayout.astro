@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "./BaseLayout.astro";
 import { AppHeader } from "@/components/app/AppHeader";
+import { hasExpenseAccess } from "@/features/expenses/expense-access.server";
 
 interface Props {
   title?: string;
@@ -22,6 +23,7 @@ if (!user) {
   return Astro.redirect("/login");
 }
 const pathname = Astro.url.pathname;
+const expensesEnabled = await hasExpenseAccess(Astro.locals);
 ---
 
 <BaseLayout title={title} description={description}>
@@ -30,6 +32,7 @@ const pathname = Astro.url.pathname;
       client:load
       userEmail={user.email}
       pathname={pathname}
+      expensesEnabled={expensesEnabled}
     />
     <main
       id="main-content"

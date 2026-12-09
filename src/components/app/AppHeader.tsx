@@ -10,6 +10,7 @@ const ICON_BUTTON_CLASS =
 interface AppHeaderProps {
   userEmail: string;
   pathname: string;
+  expensesEnabled?: boolean;
 }
 
 type PanelPhase =
@@ -18,7 +19,7 @@ type PanelPhase =
   | "open" // fully open / animating in
   | "closing"; // animating out, still in DOM
 
-export function AppHeader({ userEmail, pathname }: AppHeaderProps) {
+export function AppHeader({ userEmail, pathname, expensesEnabled = false }: AppHeaderProps) {
   const [phase, setPhase] = useState<PanelPhase>("hidden");
   const hamburgerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -85,7 +86,7 @@ export function AppHeader({ userEmail, pathname }: AppHeaderProps) {
           className="hidden items-center gap-1 lg:flex"
           aria-label="Main"
         >
-          <AppNav pathname={pathname} />
+          <AppNav pathname={pathname} expensesEnabled={expensesEnabled} />
           <span className="shrink-0">
             <UserMenu email={userEmail} />
           </span>
@@ -139,7 +140,7 @@ export function AppHeader({ userEmail, pathname }: AppHeaderProps) {
             aria-label="Main"
           >
             <div className="flex flex-col items-center gap-4">
-              <AppNav pathname={pathname} variant="overlay" onNavigate={closeMenu} />
+              <AppNav pathname={pathname} expensesEnabled={expensesEnabled} variant="overlay" onNavigate={closeMenu} />
             </div>
             <div className="mt-4 flex items-center gap-4">
               <UserMenu email={userEmail} />

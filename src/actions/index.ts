@@ -3,6 +3,7 @@ import { ingredients } from "./ingredients";
 import { recipes } from "./recipes";
 import { recipeIngredients } from "./recipe-ingredients";
 import { orders } from "./orders";
+import { expenses } from "./expenses";
 import { materials } from "./materials";
 import { customers } from "./customers";
 import { mealPlan } from "./meal-plan";
@@ -23,6 +24,7 @@ export const server = {
   recipes,
   recipeIngredients,
   orders,
+  expenses,
   materials,
   customers,
   mealPlan,

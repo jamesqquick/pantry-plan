@@ -19,7 +19,12 @@
     // invoked only when no asset matches (i.e., for SSR routes).
   },
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      // Expense search terms can contain private purchase details.
+      "invocation_logs": false
+    }
   },
   "previews": {
     "vars": {

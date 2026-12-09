@@ -1,0 +1,110 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "@/layouts/AppLayout.astro";
+import PageHeader from "@/components/ui/PageHeader.astro";
+import ExpenseFilters from "@/components/expenses/ExpenseFilters.astro";
+import { buttonClasses } from "@/components/ui/button-styles";
+import { createDb } from "@/db";
+import { listExpenses } from "@/features/expenses/expenses.server";
+import { listExpenseCategories } from "@/features/expenses/expense-categories.server";
+import { expenseListHref, expenseMaxPage, expensePageSize, parseExpenseListUrl } from "@/features/expenses/expense-filters";
+import { formatDollars } from "@/lib/money";
+
+export const prerender = false;
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("Referrer-Policy", "no-referrer");
+
+const filters = parseExpenseListUrl(Astro.url.searchParams);
+const { page, ...criteria } = filters;
+const pageHref = (number: number) => expenseListHref(filters, number);
+const filtered = pageHref(1) !== "/expenses";
+let rows: Awaited<ReturnType<typeof listExpenses>> = [];
+let categories: Awaited<ReturnType<typeof listExpenseCategories>> = [];
+let loadFailed = false;
+try {
+  const db = createDb(env.DB);
+  [categories, rows] = await Promise.all([
+    listExpenseCategories(db, user.id, { includeArchived: true }),
+    listExpenses(db, user.id, {
+      ...criteria, limit: expensePageSize + 1, offset: (page - 1) * expensePageSize,
+    }),
+  ]);
+} catch {
+  console.error({ message: "Could not load expenses", path: "/expenses" });
+  Astro.response.status = 503;
+  loadFailed = true;
+}
+
+const expenses = rows.slice(0, expensePageSize);
+const hasNext = rows.length > expensePageSize && page < expenseMaxPage;
+const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+---
+
+<AppLayout title="Expenses | Quick Pantry">
+  <div class="space-y-8">
+    <PageHeader>
+      <div slot="content" class="space-y-3">
+        <h1 class="font-display text-5xl leading-[0.95] tracking-[-0.04em] text-foreground sm:text-6xl">Expenses</h1>
+        <p class="text-body text-muted-foreground">Review purchases you’ve recorded.</p>
+      </div>
+      <a slot="actions" href="/expenses/new" class={buttonClasses({ className: "min-h-11" })}>New expense</a>
+    </PageHeader>
+
+    {loadFailed ? (
+      <section aria-labelledby="expense-list-error" class="space-y-3 rounded-lg border border-border bg-card p-6">
+        <h2 id="expense-list-error" class="font-display text-xl">Couldn’t load expenses</h2>
+        <p class="text-body text-muted-foreground">Try again to see your purchases.</p>
+        <a href={pageHref(page)} data-astro-reload class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Try again</a>
+      </section>
+    ) : null}
+
+    <ExpenseFilters filters={filters} categories={categories} showReset={filtered || page > 1} />
+
+    {!loadFailed && (expenses.length === 0 ? (
+      <section aria-labelledby="expense-list-empty" class="space-y-2 rounded-lg border border-dashed border-border bg-card/50 p-8 text-center">
+        <h2 id="expense-list-empty" class="font-display text-xl">{page > 1 ? "No expenses on this page" : filtered ? "No matching expenses" : "No expenses yet"}</h2>
+        <p class="text-body text-muted-foreground">
+          {page > 1 ? "Return to the first page to see the latest results." : filtered ? "Try a different search or clear your filters." : "Choose New expense to record your first purchase."}
+        </p>
+        {page > 1 && <a href={pageHref(1)} class="btn-ghost min-h-11">Back to first page</a>}
+      </section>
+    ) : (
+      <ul aria-label="Expense results" role="list" class="space-y-3">
+        {expenses.map(({ id, merchant, purchaseDate, status, source, transactionTotalMinor }) => (
+          <li>
+            <a href={`/expenses/${encodeURIComponent(id)}`} class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-lg border border-border bg-card p-4 hover:border-input hover:bg-primary/5">
+              <div class="min-w-0">
+                <p class="break-words font-medium text-card-foreground">{merchant || "Merchant not entered"}</p>
+                <p class="mt-1 text-sm text-muted-foreground">
+                  {purchaseDate ? (
+                    <time datetime={purchaseDate}>{dateFormatter.format(new Date(`${purchaseDate}T00:00:00Z`))}</time>
+                  ) : "Date not entered"}
+                </p>
+                {(status === "draft" || source === "receipt") && (
+                  <p class="mt-1 text-meta text-muted-foreground">
+                    {status === "draft" ? (source === "receipt" ? "Receipt draft" : "Draft") : "Receipt"}
+                  </p>
+                )}
+              </div>
+              <p class="text-right text-sm font-medium tabular-nums text-card-foreground">
+                {transactionTotalMinor === null ? "Total pending" : (
+                  <><span class="sr-only">Total: </span>{formatDollars(transactionTotalMinor)}</>
+                )}
+              </p>
+            </a>
+          </li>
+        ))}
+      </ul>
+    ))}
+    {!loadFailed && (hasNext || (page > 1 && expenses.length > 0)) && (
+      <nav aria-label="Expense pages" class="flex flex-wrap items-center gap-3 text-sm">
+        {page > 1 && <a href={pageHref(page - 1)} rel="prev" class={buttonClasses({ variant: "secondary" })}>Previous</a>}
+        <span>Page {page}</span>
+        {hasNext && <a href={pageHref(page + 1)} rel="next" class={buttonClasses({ variant: "secondary" })}>Next</a>}
+      </nav>
+    )}
+  </div>
+</AppLayout>

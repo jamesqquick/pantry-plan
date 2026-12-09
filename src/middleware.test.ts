@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { createDb, plannedMeal, recipe, session } from "@/db";
 import { getDatabaseBudget } from "@/lib/database-timeout";
 import { DATABASE_UNAVAILABLE_MESSAGE, DATABASE_WRITE_UNCERTAIN_MESSAGE } from "@/lib/database-unavailable";
+import { hasExpenseAccess } from "@/features/expenses/expense-access.server";
 import * as auth from "@/lib/auth";
 import { createTestDb } from "@/test/d1";
 import { ACTION_RPC_ROUTE_PATTERN } from "../node_modules/astro/dist/actions/consts.js";
@@ -100,6 +101,56 @@ async function signUp() {
 }
 
 describe("browser session middleware", () => {
+  it.each(["/expenses", "/expenses/", "/expenses/new", "/expenses/purchase", "/expenses/purchase/edit"])(
+    "blocks %s before rendering for a verified account without the flag",
+    async (path) => {
+      const cookie = await signUp();
+      test.sqlite.prepare("UPDATE user SET emailVerified = 1 WHERE email = ?").run(account.email);
+      const getBooleanValue = vi.fn(async () => false);
+      Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
+      const { context, next } = request(path, { headers: { cookie } });
+      const response = await onRequest(context, next);
+
+      expect(response).toMatchObject({ status: 404 });
+      expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(next).not.toHaveBeenCalled();
+      expect(getBooleanValue).toHaveBeenCalledWith("expense-tracking", false, { email: account.email });
+    },
+  );
+
+  it("reuses expense access in the layout and rechecks a new request", async () => {
+    const cookie = await signUp();
+    test.sqlite.prepare("UPDATE user SET emailVerified = 1 WHERE email = ?").run(account.email);
+    const getBooleanValue = vi.fn<Flagship["getBooleanValue"]>().mockResolvedValueOnce(true).mockResolvedValue(false);
+    Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
+    const { context, rendered } = request("/expenses", { headers: { cookie } });
+
+    const response = await onRequest(context, async () => {
+      expect(await hasExpenseAccess(context.locals)).toBe(true);
+      return rendered;
+    });
+    expect(response).toBe(rendered);
+    expect(getBooleanValue).toHaveBeenCalledTimes(1);
+
+    const nextRequest = request("/expenses", { headers: { cookie } });
+    expect(await onRequest(nextRequest.context, nextRequest.next)).toMatchObject({ status: 404 });
+    expect(getBooleanValue).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not evaluate Expenses for an unverified or signed-out visitor", async () => {
+    const getBooleanValue = vi.fn(async () => true);
+    Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
+    const unverified = request("/expenses", { headers: { cookie: await signUp() } });
+    expect(await onRequest(unverified.context, unverified.next)).toMatchObject({ status: 404 });
+    expect(unverified.next).not.toHaveBeenCalled();
+
+    const signedOut = request("/expenses/new");
+    const response = await onRequest(signedOut.context, signedOut.next);
+    expect(response).toMatchObject({ status: 302 });
+    expect(response?.headers.get("Location")).toBe("/login?next=%2Fexpenses%2Fnew");
+    expect(getBooleanValue).not.toHaveBeenCalled();
+  });
+
   it.each(["/meal-plan", "/meal-plan/", "/meal-plan/2026-09-06?view=groceries"])(
     "hides %s without rendering the planner",
     async (path) => {

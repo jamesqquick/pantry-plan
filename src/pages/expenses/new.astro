@@ -1,0 +1,31 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "@/layouts/AppLayout.astro";
+import PageHeader from "@/components/ui/PageHeader.astro";
+import PageBackLink from "@/components/ui/PageBackLink.astro";
+import { ManualExpenseForm } from "@/components/expenses/ManualExpenseForm";
+import { createDb } from "@/db";
+import { expenseCategoryPickerOption, listExpenseCategories } from "@/features/expenses/expense-categories.server";
+
+export const prerender = false;
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/login?next=%2Fexpenses%2Fnew");
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const categories = (await listExpenseCategories(createDb(env.DB), user.id, { includeArchived: true }))
+  .map(expenseCategoryPickerOption);
+---
+
+<AppLayout title="New expense | Quick Pantry">
+  <div class="space-y-8">
+    <PageHeader>
+      <PageBackLink slot="eyebrow" href="/expenses">Expenses</PageBackLink>
+      <div slot="content" class="space-y-3">
+        <h1 class="font-display text-4xl tracking-tight sm:text-5xl">New expense</h1>
+        <p class="text-body text-muted-foreground">Record a business purchase. You don’t need a receipt to save it.</p>
+      </div>
+    </PageHeader>
+    <ManualExpenseForm categories={categories} client:load />
+  </div>
+</AppLayout>

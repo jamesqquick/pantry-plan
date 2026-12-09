@@ -1,0 +1,36 @@
+---
+import { env } from "cloudflare:workers";
+import AppLayout from "@/layouts/AppLayout.astro";
+import PageHeader from "@/components/ui/PageHeader.astro";
+import PageBackLink from "@/components/ui/PageBackLink.astro";
+import { ManualExpenseForm } from "@/components/expenses/ManualExpenseForm";
+import { createDb } from "@/db";
+import { expenseCategoryPickerOption, listExpenseCategories } from "@/features/expenses/expense-categories.server";
+import { getEditableExpenseLine, loadExpensePage } from "@/features/expenses/expense-pages.server";
+
+export const prerender = false;
+const user = Astro.locals.user;
+if (!user) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const db = createDb(env.DB);
+const expense = await loadExpensePage(db, user.id, Astro.params.id);
+if (!expense) return new Response("Expense not found", { status: 404, headers: Astro.response.headers });
+const detailUrl = `/expenses/${encodeURIComponent(expense.id)}`;
+const line = getEditableExpenseLine(expense);
+if (!line) return Astro.redirect(detailUrl);
+const categories = (await listExpenseCategories(db, user.id, { includeArchived: true }))
+  .map(expenseCategoryPickerOption);
+---
+<AppLayout title="Edit expense | Quick Pantry">
+  <div class="space-y-8">
+    <PageHeader>
+      <PageBackLink slot="eyebrow" href={detailUrl}>Back to expense</PageBackLink>
+      <h1 slot="content" class="font-display text-4xl tracking-tight sm:text-5xl">Edit expense</h1>
+    </PageHeader>
+    <ManualExpenseForm client:load categories={categories}
+      editing={{ id: expense.id, revision: expense.revision, lineId: line.id }}
+      initialExpense={{ merchant: expense.merchant, purchaseDate: expense.purchaseDate, notes: expense.notes,
+        itemName: line.name, categoryId: line.categoryId, totalMinor: line.lineTotalMinor }}
+    />
+  </div>
+</AppLayout>

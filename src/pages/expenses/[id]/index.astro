@@ -1,0 +1,131 @@
+---
+import { env } from "cloudflare:workers";
+import { Pencil } from "lucide-react";
+import AppLayout from "@/layouts/AppLayout.astro";
+import PageHeader from "@/components/ui/PageHeader.astro";
+import PageBackLink from "@/components/ui/PageBackLink.astro";
+import { DeleteExpenseButton } from "@/components/expenses/DeleteExpenseButton";
+import { buttonClasses } from "@/components/ui/button-styles";
+import { createDb } from "@/db";
+import { getEditableExpenseLine, loadExpensePage } from "@/features/expenses/expense-pages.server";
+import { formatDollars } from "@/lib/money";
+
+export const prerender = false;
+const user = Astro.locals.user;
+if (!user) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const expense = await loadExpensePage(createDb(env.DB), user.id, Astro.params.id);
+if (!expense) return new Response("Expense not found", { status: 404, headers: Astro.response.headers });
+
+const title = (expense.lines.length === 1 && expense.lines[0]?.name) || expense.merchant || "Expense";
+const editable = getEditableExpenseLine(expense);
+const date = expense.purchaseDate && new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" })
+  .format(new Date(`${expense.purchaseDate}T00:00:00Z`));
+---
+<AppLayout title={`${title} | Quick Pantry`}>
+  <div class="space-y-8">
+    <PageHeader>
+      <PageBackLink slot="eyebrow" href="/expenses">Expenses</PageBackLink>
+      <div slot="content" class="space-y-2">
+        <h1 class="break-words font-display text-4xl tracking-tight sm:text-5xl">{title}</h1>
+        {expense.status === "draft" && <p class="text-muted-foreground">Draft</p>}
+      </div>
+      {editable && (
+        <a slot="actions" class={buttonClasses()} href={`/expenses/${encodeURIComponent(expense.id)}/edit`}>
+          <Pencil className="size-4 shrink-0" aria-hidden="true" />
+          Edit expense
+        </a>
+      )}
+    </PageHeader>
+    <div class="max-w-2xl space-y-8">
+      <dl class="divide-y divide-border rounded-lg border border-border bg-card px-4 sm:px-5">
+        <div class="expense-detail-row">
+          <dt>Merchant</dt>
+          <dd class="break-words">{expense.merchant ?? "Not entered"}</dd>
+        </div>
+        <div class="expense-detail-row">
+          <dt>Purchase date</dt>
+          <dd>{date ? <time datetime={expense.purchaseDate!}>{date}</time> : "Not entered"}</dd>
+        </div>
+        {expense.lines.length === 1 && (
+          <div class="expense-detail-row">
+            <dt>Category</dt>
+            <dd class="break-words">{expense.lines[0]?.categoryName ?? "Uncategorized"}</dd>
+          </div>
+        )}
+        {expense.source === "receipt" && (
+          <div class="expense-detail-row">
+            <dt>Source</dt>
+            <dd>Receipt</dd>
+          </div>
+        )}
+        <div class="expense-detail-row expense-detail-total">
+          <dt>Total</dt>
+          <dd class="break-words text-xl font-bold tabular-nums text-card-foreground">
+            {expense.transactionTotalMinor === null ? "Pending" : formatDollars(expense.transactionTotalMinor)}
+          </dd>
+        </div>
+        {expense.businessTotalMinor !== null && expense.businessTotalMinor !== expense.transactionTotalMinor && (
+          <div class="expense-detail-row">
+            <dt>Business total</dt>
+            <dd class="break-words font-semibold tabular-nums">{formatDollars(expense.businessTotalMinor)}</dd>
+          </div>
+        )}
+      </dl>
+      {!editable && expense.lines.length > 0 && (
+        <section class="space-y-3">
+          <h2 class="font-display text-xl">Items</h2>
+          <ul class="divide-y divide-border rounded-lg border border-border bg-card px-5">
+            {expense.lines.map((line) => (
+              <li class="flex flex-wrap justify-between gap-2 py-3">
+                <div>
+                  <p class="break-words font-medium">{line.name ?? "Unnamed item"}</p>
+                  <p class="text-sm text-muted-foreground">{line.categoryName ?? "Uncategorized"}{line.isBusiness === false && " · Personal"}</p>
+                </div>
+                <p>{line.lineTotalMinor === null ? "Pending" : formatDollars(line.lineTotalMinor)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {expense.notes && (
+        <section class="space-y-2">
+          <h2 class="font-display text-xl">Notes</h2>
+          <p class="whitespace-pre-wrap break-words">{expense.notes}</p>
+        </section>
+      )}
+      <DeleteExpenseButton client:load id={expense.id} revision={expense.revision} />
+    </div>
+  </div>
+</AppLayout>
+
+<style>
+  .expense-detail-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem 1rem;
+    padding-block: 0.75rem;
+  }
+
+  .expense-detail-row > dt {
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .expense-detail-total {
+    align-items: baseline;
+    padding-block: 1rem;
+  }
+
+  .expense-detail-total > dt {
+    color: var(--card-foreground);
+    font-weight: 600;
+  }
+
+  @media (min-width: 40rem) {
+    .expense-detail-row {
+      grid-template-columns: 9rem minmax(0, 1fr);
+    }
+  }
+</style>

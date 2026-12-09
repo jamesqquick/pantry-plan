@@ -7,6 +7,7 @@ import { DatabaseBudget, withDatabaseBudget } from "@/lib/database-timeout";
 import { databaseUnavailableResponse } from "@/lib/database-unavailable";
 import { publicRecipeSaveReturnPath } from "@/lib/recipes/public-recipe-save-intent";
 import { MEAL_PLANNING_ENABLED } from "@/features/meal-plan/availability";
+import { hasExpenseAccess } from "@/features/expenses/expense-access.server";
 
 /**
  * Public routes — anything else requires auth.
@@ -105,6 +106,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
         return context.redirect(
           `/login?next=${encodeURIComponent(next)}`
         );
+      }
+
+      const isExpensePage = [pathname, context.routePattern].some((path) =>
+        path === "/expenses" || path?.startsWith("/expenses/"),
+      );
+      if (isExpensePage && !await hasExpenseAccess(context.locals)) {
+        return new Response("Not found", { status: 404, headers: { "Cache-Control": "private, no-store" } });
       }
 
       // Astro may turn a page exception into its own 500 response before next() settles.
