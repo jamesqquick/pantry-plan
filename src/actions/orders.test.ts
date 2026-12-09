@@ -7,6 +7,7 @@ import { material } from "@/db";
 import { materialLineCost } from "@/features/materials/materials";
 import { createOrder, updateOrderStatus } from "@/features/orders/orders.server";
 import { orderCreateSchema } from "@/features/orders/orders.schemas";
+import { getOrderWithCustomer } from "@/features/orders/order-customer.server";
 import { customers } from "./customers";
 
 const runtime = vi.hoisted(() => ({ db: undefined as Db | undefined }));
@@ -85,41 +86,34 @@ describe("saved customers", () => {
     await expect(orders.create.orThrow.call(context(), { name: "Order", customerId: id, items })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(orders.update.orThrow.call(context(), { id: "legacy-order", name: "Order", customerId: id, items })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await customers.get.orThrow.call(context("other"), { id })).toMatchObject({ name: "Private" });
+    test.sqlite.prepare('UPDATE "Order" SET customerId = ? WHERE id = ?').run(id, "legacy-order");
+    expect(await getOrderWithCustomer(test.db, "cook", "legacy-order")).toMatchObject({ customer: null });
   });
 
-  it("snapshots both channels, preserves them on unchanged orders and refreshes them on reassignment", async () => {
-    const first = await create({ name: "First", phone: "555-0100", email: "first@example.test" });
+  it.each(["DRAFT", "COMPLETED", "CANCELLED"] as const)("shows customer edits on a %s order without resaving it", async (status) => {
+    const first = await create({ name: "Sarah" });
+    const { id } = await orders.create.orThrow.call(context(), { name: "Order", customerId: first.id, items, status });
+    const read = () => getOrderWithCustomer(test.db, "cook", id);
+    const before = await read();
+    expect(before).toMatchObject({ order: { status }, customer: { name: "Sarah", phone: null, email: null } });
+    const updated = await customers.update.orThrow.call(context(), {
+      id: first.id, name: "Sarah Morgan", phone: "555-0100", email: "sarah@example.test",
+    });
+    expect(await read()).toEqual({ order: before!.order, customer: updated });
+    expect(await getOrderWithCustomer(test.db, "other", id)).toBeUndefined();
+  });
+
+  it("keeps, changes, or clears the customer link independently of the order details", async () => {
+    const first = await create({ name: "First" });
     const second = await create({ name: "Second", phone: "555-0200" });
     const { id } = await orders.create.orThrow.call(context(), { name: "Order", customerId: first.id, items });
-    await customers.update.orThrow.call(context(), { id: first.id, name: "Renamed", phone: null });
-    expect(await search("renamed")).toMatchObject({ customers: [{ email: "first@example.test", phone: null }] });
-    expect(await search("5550100")).toMatchObject({ customers: [] });
-    const saved = () => test.sqlite.prepare('SELECT customerId, customerName, customerPhone, customerEmail, customerContact FROM "Order" WHERE id = ?').get(id);
-    const snapshot = { customerId: first.id, customerName: "First", customerPhone: "555-0100", customerEmail: "first@example.test", customerContact: "first@example.test" };
-    expect(saved()).toEqual(snapshot);
-    for (const change of [{}, { customerId: first.id }, { customerName: snapshot.customerName, customerContact: snapshot.customerContact }]) {
-      await orders.update.orThrow.call(context(), { id, name: "Changed", items, ...change });
-      expect(saved()).toEqual(snapshot);
-    }
-    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: second.id });
-    expect(saved()).toEqual({ customerId: second.id, customerName: "Second", customerPhone: "555-0200", customerEmail: null, customerContact: "555-0200" });
-    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: null });
-    expect(saved()).toEqual({ customerId: null, customerName: null, customerPhone: null, customerEmail: null, customerContact: null });
-  });
-
-  it("keeps legacy free text usable without creating a profile or mixing it with a selected profile", async () => {
-    const { id } = await orders.create.orThrow.call(context(), { name: "Order", customerName: "Legacy", customerContact: "Call after 3", items });
+    const read = () => getOrderWithCustomer(test.db, "cook", id);
     await orders.update.orThrow.call(context(), { id, name: "Changed", items });
-    expect(test.sqlite.prepare('SELECT customerId, customerName, customerContact FROM "Order" WHERE id = ?').get(id))
-      .toEqual({ customerId: null, customerName: "Legacy", customerContact: "Call after 3" });
-    expect(await search("Legacy")).toEqual({ customers: [], hasMore: false });
-    const profile = await create({ name: "Saved", email: "saved@example.test" });
-    await expect(orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: profile.id, customerName: "Ambiguous" }))
-      .rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: profile.id });
-    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerName: "Legacy", customerContact: "Text after 3" });
-    expect(test.sqlite.prepare('SELECT customerId, customerName, customerContact, customerEmail FROM "Order" WHERE id = ?').get(id))
-      .toEqual({ customerId: null, customerName: "Legacy", customerContact: "Text after 3", customerEmail: null });
+    expect((await read())?.customer).toEqual(first);
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: second.id });
+    expect((await read())?.customer).toEqual(second);
+    await orders.update.orThrow.call(context(), { id, name: "Changed", items, customerId: null });
+    expect(await read()).toMatchObject({ order: { customerId: null }, customer: null });
   });
 
   it("keeps order retries stable after a profile changes and rejects switching profiles with the same request ID", async () => {
@@ -131,6 +125,24 @@ describe("saved customers", () => {
     await customers.update.orThrow.call(context(), { id: first.id, email: "changed@example.test" });
     expect(await createOrder(test.db, "cook", input, requestId)).toEqual(created);
     await expect(createOrder(test.db, "cook", { ...input, customerId: second.id }, requestId)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("recognizes MCP create retries recorded before the customer snapshot was removed", async () => {
+    const { id: customerId } = await create({ name: "Saved customer" });
+    const requestId = crypto.randomUUID();
+    const legacyPayload = {
+      userId: "cook", name: "Cookies", notes: null, totalCostCents: 0, customerName: null, customerContact: null,
+      dueDate: null, dueTime: null, fulfillmentMethod: "PICKUP", deliveryAddress: null, status: "DRAFT",
+      customerId, items, materials: [],
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(legacyPayload));
+    const hash = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+    test.sqlite.prepare('UPDATE "Order" SET customerId = ? WHERE id = ?').run(customerId, "legacy-order");
+    test.sqlite.prepare("INSERT INTO McpOrderRequest (userId, requestId, orderId, requestHash) VALUES (?, ?, ?, ?)")
+      .run("cook", requestId, "legacy-order", hash);
+
+    await expect(createOrder(test.db, "cook", orderCreateSchema.parse({ name: "Cookies", items, customerId }), requestId))
+      .resolves.toEqual({ id: "legacy-order" });
   });
 });
 

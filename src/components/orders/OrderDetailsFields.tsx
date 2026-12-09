@@ -14,8 +14,6 @@ import {
 
 export interface OrderDetailsFormValues {
   totalCost: string;
-  customerName: string;
-  customerContact: string;
   dueDate: string;
   dueTime: string;
   fulfillmentMethod: OrderFulfillmentMethod;

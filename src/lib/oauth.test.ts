@@ -498,7 +498,7 @@ describe("Quick Pantry OAuth", () => {
     });
     const input = {
       name: "Friday cookies", requestId: crypto.randomUUID(),
-      customerName: "Sam", customerContact: "sam@example.test", deliveryAddress: "10 Test St",
+      deliveryAddress: "10 Test St",
       dueDate: "2026-12-04", dueTime: "15:30", fulfillmentMethod: "DELIVERY", totalCostCents: 2500,
       items: [{ recipeId: "cookies", batches: 0.5 }], materials: [{ materialId: "boxes", quantity: 2 }],
     };
@@ -514,7 +514,7 @@ describe("Quick Pantry OAuth", () => {
       .toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("already belongs") }] } });
     const details = await callTool(token, "get_order", { orderId: saved.id });
     expect(details.body).toMatchObject({ result: { structuredContent: {
-      ...link, status: "DRAFT", customerName: "Sam", customerContact: "sam@example.test", deliveryAddress: "10 Test St",
+      ...link, status: "DRAFT", customerId: null, customerName: null, deliveryAddress: "10 Test St",
       dueDate: "2026-12-04", dueTime: "15:30", fulfillmentMethod: "DELIVERY", totalCostCents: 2500,
       items: [{ recipeId: "cookies", recipeTitle: "Chocolate cookies", batches: 0.5 }],
       materials: [{ materialId: "boxes", name: "Boxes", quantity: 2, unitCostCents: 20 }],
@@ -524,7 +524,7 @@ describe("Quick Pantry OAuth", () => {
     expect((await callTool(token, "update_order_status", ready)).body)
       .toMatchObject({ result: { structuredContent: { ...link, status: "READY" } } });
     expect((await callTool(token, "create_order", input)).body).toMatchObject({ result: { structuredContent: link } });
-    expect(await db.select().from(order)).toMatchObject([{ id: saved.id, status: "READY", customerName: "Sam" }]);
+    expect(await db.select().from(order)).toMatchObject([{ id: saved.id, status: "READY", customerId: null }]);
     await db.delete(order).where(eq(order.id, saved.id));
     expect((await callTool(token, "create_order", input)).body)
       .toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("was deleted") }] } });
@@ -541,7 +541,7 @@ describe("Quick Pantry OAuth", () => {
     const { db, connect, callTool, origin, owner } = await setup();
     const { access_token: token } = await connect(owner, "orders:read");
     await db.insert(order).values({
-      id: "order", userId: owner.id, totalCostCents: 3000, customerContact: "private@example.test",
+      id: "order", userId: owner.id, totalCostCents: 3000,
     });
     await db.insert(recipe).values([
       { id: "cookies", userId: owner.id, title: "Cookies" },
@@ -691,7 +691,7 @@ describe("Quick Pantry OAuth", () => {
       usageUnit: "each", packageQuantity: 10, packagePriceCents: 200,
     });
     const input = {
-      name: "Friday delivery", customerName: "Sam", customerContact: "sam@example.test",
+      name: "Friday delivery",
       deliveryAddress: "10 Test St", fulfillmentMethod: "DELIVERY",
       totalCostCents: 2500, dueDate: "2026-12-04", dueTime: "15:30", notes: "Doorbell",
       requestId: crypto.randomUUID(), items: [{ recipeId: "cookies", batches: 1 }],
@@ -714,13 +714,13 @@ describe("Quick Pantry OAuth", () => {
 
     await db.update(material).set({ packagePriceCents: 500 }).where(eq(material.id, "boxes"));
     expect((await edit({
-      fulfillmentMethod: "PICKUP", customerName: null, customerContact: null, dueDate: null, dueTime: null,
+      fulfillmentMethod: "PICKUP", dueDate: null, dueTime: null,
       notes: null, totalCostCents: 0, items: [{ recipeId: "brownies", batches: 0.5 }],
       materials: [{ materialId: "boxes", quantity: 3 }],
     })).body).toMatchObject(link);
     expect((await callTool(token, "get_order", { orderId })).body).toMatchObject({ result: { structuredContent: {
       orderId, name: "Friday pickup", fulfillmentMethod: "PICKUP", deliveryAddress: null, status: "DRAFT",
-      customerName: null, customerContact: null, dueDate: null, dueTime: null, notes: null, totalCostCents: 0,
+      customerId: null, customerName: null, dueDate: null, dueTime: null, notes: null, totalCostCents: 0,
       items: [{ recipeId: "brownies", batches: 0.5 }],
       materials: [{ materialId: "boxes", unitCostCents: 20, quantity: 3 }],
     } } });
@@ -945,7 +945,7 @@ describe("Quick Pantry OAuth", () => {
     await db.insert(recipe).values({ id: "other-recipe", userId: other.id, title: "Other recipe" });
     const createdAt = new Date("2026-12-01T12:00:00.000Z");
     await db.insert(order).values([
-      { id: "ready-1", userId: owner.id, status: "READY", customerContact: "sam@example.test", createdAt },
+      { id: "ready-1", userId: owner.id, status: "READY", createdAt },
       { id: "ready-2", userId: owner.id, status: "READY", deliveryAddress: "10 Test St", createdAt },
       { id: "draft", userId: owner.id },
       { id: "another-account", userId: other.id, status: "READY", name: "Private order" },
@@ -958,7 +958,7 @@ describe("Quick Pantry OAuth", () => {
       .toMatchObject({ result: { structuredContent: { status: "COMPLETED" } } });
     const second = await callTool(token, "list_orders", { ...filters, cursor });
     expect(second.body).toMatchObject({ result: { structuredContent: { nextCursor: null, orders: [{ orderId: "ready-1" }] } } });
-    expect(JSON.stringify([first.body, second.body])).not.toMatch(/customerContact|deliveryAddress|Private order/);
+    expect(JSON.stringify([first.body, second.body])).not.toMatch(/customerName|customerPhone|customerEmail|deliveryAddress|Private order/);
     for (const [tool, input] of [
       ["get_order", { orderId: "another-account" }],
       ["update_order_status", { orderId: "another-account", status: "DRAFT" }],
@@ -1075,7 +1075,7 @@ describe("Quick Pantry OAuth", () => {
       .toMatchObject({ result: { structuredContent: { customers: [{ name: "Sam Alt" }], hasMore: true } } });
   });
 
-  it("requires both scopes to attach a profile and reads order snapshots without profile permissions", async () => {
+  it("requires customer permissions to attach a profile or read its live details", async () => {
     const { db, connect, callTool, owner, signUp } = await setup();
     const other = await signUp("other-order-customer@example.test");
     const { access_token: ordersOnly } = await connect(owner, "orders:read orders:write");
@@ -1108,28 +1108,30 @@ describe("Quick Pantry OAuth", () => {
     expect(linked).toMatchObject({ result: { structuredContent: { orderId: expect.any(String) } } });
     const { orderId } = (linked as { result: { structuredContent: { orderId: string } } }).result.structuredContent;
     const edit = (token: string, fields: Record<string, unknown>) => callTool(token, "edit_order", { orderId, ...fields });
-    const read = () => callTool(ordersOnly, "get_order", { orderId });
+    const read = (token = attachToken) => callTool(token, "get_order", { orderId });
     expect(challengedScopes((await edit(ordersOnly, { customerId })).body)).toContain("customers:read");
     expect(challengedScopes((await edit(customersOnly, { customerId })).body)).toContain("orders:write");
     expect((await edit(attachToken, { customerId: foreignId })).body).toEqual((await edit(attachToken, { customerId: "missing" })).body);
-    expect((await callTool(attachToken, "edit_customer", { id: customerId, name: "Live name", phone: null, email: "live@example.test" })).body)
-      .toMatchObject({ result: { structuredContent: { id: customerId } } });
-    expect((await edit(ordersOnly, { notes: "New order notes" })).body).toMatchObject({ result: { structuredContent: { orderId } } });
     expect((await read()).body).toMatchObject({ result: { structuredContent: {
       customerId, customerName: "Original name", customerPhone: "202-555-0101", customerEmail: "original@example.test",
     } } });
+    expect((await callTool(attachToken, "edit_customer", { id: customerId, name: "Live name", phone: null, email: "live@example.test" })).body)
+      .toMatchObject({ result: { structuredContent: { id: customerId } } });
+    expect((await read()).body).toMatchObject({ result: { structuredContent: {
+      customerId, customerName: "Live name", customerPhone: null, customerEmail: "live@example.test",
+    } } });
+    expect((await read(ordersOnly)).body).toMatchObject({ result: { structuredContent: {
+      customerId, customerName: null, customerPhone: null, customerEmail: null,
+    } } });
     expect((await edit(ordersOnly, { customerId: null })).body).toMatchObject({ result: { structuredContent: { orderId } } });
     expect((await read()).body).toMatchObject({ result: { structuredContent: {
-      customerId: null, customerName: null, customerContact: null, customerPhone: null, customerEmail: null,
+      customerId: null, customerName: null, customerPhone: null, customerEmail: null,
     } } });
     expect((await edit(attachToken, { customerId })).body).toMatchObject({ result: { structuredContent: { orderId } } });
     expect((await read()).body).toMatchObject({ result: { structuredContent: {
       customerId, customerName: "Live name", customerPhone: null, customerEmail: "live@example.test",
     } } });
-    expect((await edit(ordersOnly, { customerContact: "Legacy free text" })).body).toMatchObject({ result: { structuredContent: { orderId } } });
-    expect((await read()).body).toMatchObject({ result: { structuredContent: {
-      customerId: null, customerContact: "Legacy free text", customerEmail: null,
-    } } });
+    expect((await edit(ordersOnly, { customerContact: "Legacy free text" })).body).toMatchObject({ result: { isError: true } });
   });
 
   it("requires a new OAuth consent for order access", async () => {

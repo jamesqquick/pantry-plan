@@ -53,6 +53,15 @@ it.each([
     const items = sqlite.prepare("SELECT * FROM OrderItem ORDER BY id").all();
 
     for (const name of migrations.filter((name) => name > lastApplied)) {
+      if (name === "0025_live_order_customers.sql") {
+        expect(() => sqlite.exec(`BEGIN; ${readFileSync(path.join(migrationsDir, name), "utf8")} COMMIT;`))
+          .toThrow("link_legacy_orders_to_customer_profiles_first");
+        sqlite.exec(`ROLLBACK;
+          INSERT INTO Customer (id, userId, name, searchName, email)
+            VALUES ('linked-customer', 'cook', 'Customer', 'customer', 'customer@example.test');
+          UPDATE "Order" SET customerId = 'linked-customer' WHERE id = 'legacy-order';
+        `);
+      }
       sqlite.exec(`BEGIN; ${readFileSync(path.join(migrationsDir, name), "utf8")} COMMIT;`);
     }
 
@@ -72,9 +81,11 @@ it.each([
     expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'MutationOperation'").get())
       .toBeUndefined();
     expect(sqlite.prepare('SELECT * FROM "Order" ORDER BY id').all()).toEqual(
-      orders.map((row) => ({ ...row, totalCostCents: row.totalCostCents ?? 0, customerId: null, customerPhone: null, customerEmail: null })),
+      orders.map(({ customerName, customerContact, ...row }) => ({
+        ...row, totalCostCents: row.totalCostCents ?? 0, customerId: row.id === "legacy-order" ? "linked-customer" : null,
+      })),
     );
-    expect(sqlite.prepare("SELECT * FROM Customer").all()).toEqual([]);
+    expect(sqlite.prepare("SELECT name, email FROM Customer").all()).toEqual([{ name: "Customer", email: "customer@example.test" }]);
     expect(sqlite.prepare("SELECT * FROM OrderItem ORDER BY id").all()).toEqual(items);
     expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {

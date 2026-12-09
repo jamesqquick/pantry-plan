@@ -24,10 +24,6 @@ export const order = sqliteTable(
     notes: text("notes"),
     totalCostCents: integer("totalCostCents").notNull().default(0),
     customerId: text("customerId").references(() => customer.id, { onDelete: "set null" }),
-    customerName: text("customerName"),
-    customerContact: text("customerContact"),
-    customerPhone: text("customerPhone"),
-    customerEmail: text("customerEmail"),
     dueDate: text("dueDate"),
     dueTime: text("dueTime"),
     fulfillmentMethod: text("fulfillmentMethod")

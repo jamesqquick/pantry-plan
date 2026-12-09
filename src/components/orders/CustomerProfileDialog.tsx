@@ -9,7 +9,6 @@ import { getSafeActionErrorMessage } from "@/lib/safe-action-error";
 
 interface CustomerProfileDialogProps {
   customerId?: string;
-  usesSnapshot: boolean;
   onClose: () => void;
   onCloseFocus: () => void;
   onSaved: (profile: CustomerProfile) => void;
@@ -19,7 +18,7 @@ const blankDraft = { name: "", phone: "", email: "" };
 const LOAD_ERROR = "Couldn't load this customer. Try again.";
 const SAVE_ERROR = "Couldn't save this customer. Try again.";
 
-export function CustomerProfileDialog({ customerId, usesSnapshot, onClose, onCloseFocus, onSaved }: CustomerProfileDialogProps) {
+export function CustomerProfileDialog({ customerId, onClose, onCloseFocus, onSaved }: CustomerProfileDialogProps) {
   const [draft, setDraft] = useState(customerId ? null : blankDraft);
   const [original, setOriginal] = useState<typeof blankDraft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -99,8 +98,7 @@ export function CustomerProfileDialog({ customerId, usesSnapshot, onClose, onClo
           {customerId ? "Edit customer" : "New customer"}
         </DialogTitle>
         <DialogDescription className="mt-2 text-sm text-muted-foreground">
-          {usesSnapshot ? "Customer changes are saved immediately. The customer details already saved on this order won’t change." :
-            customerId ? "Customer changes are saved immediately and won’t change any past orders." :
+          {customerId ? "Changes are saved immediately and appear on all orders linked to this customer." :
               "The customer is saved immediately. Save the order to link them to it."}
         </DialogDescription>
 

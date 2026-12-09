@@ -12,8 +12,6 @@ export const ORDER_ITEM_BATCH_VALUES = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as c
 const MAX_ORDER_NAME = 200;
 const MAX_ORDER_NOTES = 5_000;
 const MAX_ORDER_ITEMS = 500;
-const MAX_CUSTOMER_NAME = 200;
-const MAX_CUSTOMER_CONTACT = 254;
 const MAX_DELIVERY_ADDRESS = 1_000;
 
 const optionalText = (max: number) =>
@@ -46,8 +44,6 @@ const optionalTime = z.preprocess(
 
 const optionalOrderDetails = {
   customerId: customerIdSchema.nullable().optional(),
-  customerName: optionalText(MAX_CUSTOMER_NAME),
-  customerContact: optionalText(MAX_CUSTOMER_CONTACT),
   dueDate: optionalDate,
   dueTime: optionalTime,
   deliveryAddress: optionalText(MAX_DELIVERY_ADDRESS),

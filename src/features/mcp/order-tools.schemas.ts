@@ -25,7 +25,7 @@ export const listOrdersToolSchema = z.strictObject({
 
 export const createOrderToolSchema = orderCreateSchema.omit({ status: true }).extend({
   requestId: z.uuid().describe("Generate a new UUID for each new order. Reuse it when retrying the same order."),
-  customerId: orderCreateSchema.shape.customerId.describe("Use an ID from search_customers to attach a saved profile. A non-null ID requires customers:read in addition to orders:write. Do not also send customerName or customerContact."),
+  customerId: orderCreateSchema.shape.customerId.describe("Use an ID from search_customers to attach a saved profile. A non-null ID requires customers:read in addition to orders:write."),
   dueDate: orderDateSchema.nullable().optional().describe("Local due date in YYYY-MM-DD format."),
   dueTime: orderTimeSchema.nullable().optional().describe("Local due time in 24-hour HH:MM format."),
 }).strict();
@@ -34,7 +34,7 @@ export const updateOrderStatusToolSchema = getOrderToolSchema.extend({ status: o
 
 export const editOrderToolSchema = orderUpdateSchema.omit({ id: true, status: true }).partial().extend({
   orderId,
-  customerId: orderUpdateSchema.shape.customerId.describe("Omit to keep the saved profile link, or pass null to detach it and clear the contact snapshot. An ID from search_customers requires customers:read in addition to orders:write. Do not send customerName or customerContact with an ID. Editing either legacy field without an ID detaches the profile."),
+  customerId: orderUpdateSchema.shape.customerId.describe("Omit to keep the customer link or pass null to remove it. An ID from search_customers requires customers:read in addition to orders:write."),
   notes: orderUpdateSchema.shape.notes.nullable(),
   dueDate: createOrderToolSchema.shape.dueDate,
   dueTime: createOrderToolSchema.shape.dueTime,
@@ -119,10 +119,9 @@ export const orderListOutputSchema = z.strictObject({
 export const orderDetailsOutputSchema = orderSummary.extend({
   notes: z.string().nullable(),
   customerId: z.string().nullable().describe("Linked customer profile ID, if any."),
-  customerName: z.string().nullable(),
-  customerContact: z.string().nullable(),
-  customerPhone: z.string().nullable().describe("Phone number saved on the order, not the live customer profile."),
-  customerEmail: z.string().nullable().describe("Email address saved on the order, not the live customer profile."),
+  customerName: z.string().nullable().describe("Current customer name. Requires customers:read."),
+  customerPhone: z.string().nullable().describe("Current customer phone number. Requires customers:read."),
+  customerEmail: z.string().nullable().describe("Current customer email address. Requires customers:read."),
   deliveryAddress: z.string().nullable(),
   items: z.array(z.strictObject({
     recipeId: z.string(),

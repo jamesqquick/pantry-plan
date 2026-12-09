@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
-import { order, orderItem, orderMaterial, recipe, type Db } from "@/db";
+import { customer, order, orderItem, orderMaterial, recipe, type Db } from "@/db";
+import { orderCustomerJoin } from "@/features/orders/order-customer.server";
 import type { listOrdersToolSchema } from "@/features/mcp/order-tools.schemas";
 import { summarizeOrderCosts, sumOrderMaterialCosts } from "@/features/orders/order-cost-summary";
 import { loadOrderGrocery, orderGroceryItems } from "@/features/orders/order-grocery.server";
@@ -40,19 +41,19 @@ export async function listOrders(
   };
 }
 
-export async function getOrder(db: Db, userId: string, origin: string, orderId: string) {
+export async function getOrder(db: Db, userId: string, origin: string, orderId: string, canReadCustomers: boolean) {
   const ownerFilter = and(eq(order.id, orderId), eq(order.userId, userId));
   const [[details], items, materials] = await db.batch([
     db.select({
       ...summaryColumns,
       notes: order.notes,
       customerId: order.customerId,
-      customerName: order.customerName,
-      customerContact: order.customerContact,
-      customerPhone: order.customerPhone,
-      customerEmail: order.customerEmail,
+      // D1 batch rows are keyed by SQL column name; order and customer both have a name.
+      customerName: sql<string | null>`${customer.name}`.as("customerName"),
+      customerPhone: customer.phone,
+      customerEmail: customer.email,
       deliveryAddress: order.deliveryAddress,
-    }).from(order).where(ownerFilter).limit(1),
+    }).from(order).leftJoin(customer, canReadCustomers ? orderCustomerJoin : sql`false`).where(ownerFilter).limit(1),
     db.select({ recipeId: recipe.id, recipeTitle: recipe.title, batches: orderItem.batches })
       .from(orderItem)
       .innerJoin(order, eq(orderItem.orderId, order.id))

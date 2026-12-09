@@ -49,8 +49,6 @@ const editProps = {
   initialName: "Order",
   initialNotes: "",
   initialTotalCostCents: 2000,
-  initialCustomerName: "",
-  initialCustomerContact: "",
   initialDueDate: "2026-11-04",
   initialDueTime: "09:00",
   initialFulfillmentMethod: "PICKUP" as const,
@@ -67,11 +65,7 @@ const labels: MaterialOption = {
 const sarah = { id: "sarah-id", name: "Sarah Morgan", email: "sarah@example.com", phone: "(555) 555-0100" };
 const linkedProps = {
   ...editProps,
-  initialCustomerId: sarah.id,
-  initialCustomerName: "Sarah May",
-  initialCustomerEmail: "sarah@old.example.com",
-  initialCustomerPhone: "(555) 555-0101",
-  initialCustomerContact: "sarah@old.example.com",
+  initialCustomer: sarah,
 };
 const orderPreviewResponse = {
   data: undefined,
@@ -202,28 +196,29 @@ describe("OrderForm customer profiles", () => {
     expect(vi.mocked(actions.orders.create).mock.calls[0]?.[0]).not.toHaveProperty("customerContact");
   });
 
-  it("edits the live profile without rewriting the order snapshot", async () => {
-    vi.mocked(actions.customers.get).mockResolvedValueOnce({ data: sarah, error: undefined });
-    vi.mocked(actions.customers.update).mockResolvedValueOnce({ data: { ...sarah, phone: null }, error: undefined });
+  it("shows the saved last name and phone immediately without saving the order", async () => {
+    const firstNameOnly = { ...sarah, name: "Sarah", phone: null };
+    vi.mocked(actions.customers.get).mockResolvedValueOnce({ data: firstNameOnly, error: undefined });
+    vi.mocked(actions.customers.update).mockResolvedValueOnce({ data: sarah, error: undefined });
     vi.mocked(actions.orders.update).mockResolvedValue(orderPreviewResponse);
     const user = userEvent.setup();
-    render(<OrderForm {...linkedProps} />);
+    render(<OrderForm {...linkedProps} initialCustomer={firstNameOnly} />);
 
-    expect(screen.getByRole("heading", { name: "Sarah May" })).toBeTruthy();
-    expect(screen.queryByText("Saved on this order")).toBeNull();
-    expect(screen.getByText(linkedProps.initialCustomerEmail)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sarah" })).toBeTruthy();
+    expect(screen.queryByText(sarah.phone)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Edit customer" }));
     const dialog = within(screen.getByRole("dialog", { name: "Edit customer" }));
-    expect(dialog.getByText(/already saved on this order won’t change/)).toBeTruthy();
-    expect(await dialog.findByRole("textbox", { name: "Customer name" })).toHaveProperty("value", sarah.name);
+    const name = await dialog.findByRole("textbox", { name: "Customer name" });
+    expect(name).toHaveProperty("value", firstNameOnly.name);
     expect(actions.customers.get).toHaveBeenCalledWith({ id: sarah.id });
-    await user.clear(dialog.getByLabelText(/Phone/));
+    await user.type(name, " Morgan");
+    await user.type(dialog.getByLabelText(/Phone/), sarah.phone);
     await user.click(dialog.getByRole("button", { name: "Save customer" }));
 
-    expect(actions.customers.update).toHaveBeenCalledWith({ id: sarah.id, phone: "" });
+    expect(actions.customers.update).toHaveBeenCalledWith({ id: sarah.id, name: sarah.name, phone: sarah.phone });
     expect(actions.orders.update).not.toHaveBeenCalled();
-    expect(screen.getByText(linkedProps.initialCustomerPhone)).toBeTruthy();
-    expect(screen.queryByText(sarah.email)).toBeNull();
+    expect(screen.getByRole("heading", { name: sarah.name })).toBeTruthy();
+    expect(screen.getByText(sarah.phone)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save order" }));
     const payload = vi.mocked(actions.orders.update).mock.calls[0]?.[0];
     expect(payload).toBeDefined();
@@ -232,51 +227,38 @@ describe("OrderForm customer profiles", () => {
     expect(payload).not.toHaveProperty("customerContact");
   });
 
-  it("clears a linked customer explicitly without sending snapshot fields", async () => {
+  it("clears a linked customer explicitly", async () => {
     vi.mocked(actions.orders.update).mockResolvedValue(orderPreviewResponse);
     const user = userEvent.setup();
     render(<OrderForm {...linkedProps} />);
 
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.queryByText("Sarah May")).toBeNull();
+    expect(screen.queryByText(sarah.name)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save order" }));
     expect(actions.orders.update).toHaveBeenCalledWith(expect.objectContaining({ customerId: null }));
     expect(vi.mocked(actions.orders.update).mock.calls[0]?.[0]).not.toHaveProperty("customerContact");
   });
 
   it("shows both contact labels even when their values are missing", () => {
-    render(<OrderForm {...linkedProps} initialCustomerPhone={null} initialCustomerEmail={null} />);
+    render(<OrderForm {...linkedProps} initialCustomer={{ ...sarah, phone: null, email: null }} />);
     const contact = screen.getByText("Phone", { selector: "dt" }).closest("dl")!;
     expect(within(contact).getAllByRole("term").map((term) => term.textContent)).toEqual(["Phone", "Email"]);
     expect(within(contact).getAllByRole("definition").map((value) => value.textContent)).toEqual(["", ""]);
   });
 
-  it("preserves edits to a legacy customer without creating or linking a profile", async () => {
+  it("does not create or link a customer when the new profile dialog is cancelled", async () => {
     vi.mocked(actions.orders.update).mockResolvedValue(orderPreviewResponse);
     const user = userEvent.setup();
-    render(<OrderForm {...editProps} initialCustomerName="Legacy Sarah" initialCustomerContact="Old contact note" />);
+    render(<OrderForm {...editProps} />);
 
-    expect(screen.getByLabelText("Customer name")).toHaveProperty("value", "Legacy Sarah");
-    fireEvent.change(screen.getByLabelText("Phone or email"), { target: { value: "New contact note" } });
     await user.click(screen.getByRole("button", { name: "Add Customer" }));
     const dialog = within(screen.getByRole("dialog"));
     await user.type(dialog.getByRole("textbox", { name: "Customer name" }), "Unfinished profile");
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add Customer" })));
-    expect(screen.getByLabelText("Phone or email")).toHaveProperty("value", "New contact note");
     await user.click(screen.getByRole("button", { name: "Save order" }));
 
     expect(actions.customers.create).not.toHaveBeenCalled();
-    expect(actions.orders.update).toHaveBeenCalledWith(expect.objectContaining({ customerContact: "New contact note" }));
-    expect(vi.mocked(actions.orders.update).mock.calls[0]?.[0]).not.toHaveProperty("customerName");
-    expect(vi.mocked(actions.orders.update).mock.calls[0]?.[0]).not.toHaveProperty("customerId");
-  });
-
-  it("omits untouched legacy details so another tab can attach a customer before the order saves", async () => {
-    vi.mocked(actions.orders.update).mockResolvedValue(orderPreviewResponse);
-    const user = userEvent.setup();
-    render(<OrderForm {...editProps} initialCustomerName="Legacy Sarah" initialCustomerContact="Old contact note" />);
-    await user.click(screen.getByRole("button", { name: "Save order" }));
     const payload = vi.mocked(actions.orders.update).mock.calls[0]?.[0];
     expect(payload).toBeDefined();
     for (const field of ["customerId", "customerName", "customerContact"]) expect(payload).not.toHaveProperty(field);
@@ -673,8 +655,6 @@ describe("OrderForm", () => {
       initialName="Friday"
       initialNotes=""
       initialTotalCostCents={0}
-      initialCustomerName=""
-      initialCustomerContact=""
       initialDueDate=""
       initialDueTime=""
       initialFulfillmentMethod="PICKUP"
@@ -744,8 +724,6 @@ describe("OrderForm", () => {
       initialName="Friday"
       initialNotes=""
       initialTotalCostCents={0}
-      initialCustomerName=""
-      initialCustomerContact=""
       initialDueDate=""
       initialDueTime=""
       initialFulfillmentMethod="PICKUP"

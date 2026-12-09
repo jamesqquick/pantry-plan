@@ -46,11 +46,7 @@ interface EditProps {
   initialName: string;
   initialNotes: string;
   initialTotalCostCents: number | null;
-  initialCustomerName: string;
-  initialCustomerContact: string;
-  initialCustomerId?: string | null;
-  initialCustomerPhone?: string | null;
-  initialCustomerEmail?: string | null;
+  initialCustomer?: CustomerProfile | null;
   initialDueDate: string;
   initialDueTime: string;
   initialFulfillmentMethod: OrderFulfillmentMethod;
@@ -88,23 +84,14 @@ function isBadRequestActionError(error: unknown) {
 
 export default function OrderForm(props: OrderFormProps) {
   const isEdit = props.mode === "edit";
-  const initialCustomerId = isEdit ? props.initialCustomerId ?? null : null;
-  const initialCustomer = isEdit && initialCustomerId ? {
-    id: initialCustomerId,
-    name: props.initialCustomerName,
-    phone: props.initialCustomerPhone ?? null,
-    email: props.initialCustomerEmail ?? null,
-  } : null;
+  const initialCustomer = isEdit ? props.initialCustomer ?? null : null;
   const [customer, setCustomer] = useState<CustomerProfile | null>(initialCustomer);
-  const hasLegacyCustomer = isEdit && !initialCustomerId && Boolean(props.initialCustomerName || props.initialCustomerContact);
   const [name, setName] = useState(isEdit ? props.initialName : defaultOrderName());
   const [notes, setNotes] = useState(isEdit ? props.initialNotes : "");
   const [details, setDetails] = useState<OrderDetailsFormValues>({
     totalCost: isEdit && props.initialTotalCostCents != null
       ? centsToDollarsInput(props.initialTotalCostCents)
       : "0",
-    customerName: isEdit ? props.initialCustomerName : "",
-    customerContact: isEdit ? props.initialCustomerContact : "",
     dueDate: isEdit ? props.initialDueDate : defaultDueDate(),
     dueTime: isEdit ? props.initialDueTime : "09:00",
     fulfillmentMethod: isEdit ? props.initialFulfillmentMethod : "PICKUP",
@@ -185,11 +172,7 @@ export default function OrderForm(props: OrderFormProps) {
       name,
       notes: notes || undefined,
       totalCostCents,
-      ...(customerId !== initialCustomerId ? { customerId } : {}),
-      ...(hasLegacyCustomer && !customerId ? {
-        ...(details.customerName.trim() !== props.initialCustomerName.trim() ? { customerName: details.customerName } : {}),
-        ...(details.customerContact.trim() !== props.initialCustomerContact.trim() ? { customerContact: details.customerContact } : {}),
-      } : {}),
+      ...(customerId !== (initialCustomer?.id ?? null) ? { customerId } : {}),
       dueDate: details.dueDate,
       dueTime: details.dueTime,
       fulfillmentMethod: details.fulfillmentMethod,
@@ -257,15 +240,8 @@ export default function OrderForm(props: OrderFormProps) {
         customerFields={
           <OrderCustomerFields
             customer={customer}
-            initialCustomer={initialCustomer}
             onChange={setCustomer}
             disabled={submitting}
-            legacy={hasLegacyCustomer ? {
-              name: details.customerName,
-              contact: details.customerContact,
-              onNameChange: (customerName) => setDetails((previous) => ({ ...previous, customerName })),
-              onContactChange: (customerContact) => setDetails((previous) => ({ ...previous, customerContact })),
-            } : undefined}
           />
         }
       />

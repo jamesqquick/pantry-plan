@@ -4,7 +4,8 @@ import { count, desc, eq } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
-import { createDb, order, orderItem } from "@/db";
+import { createDb, customer, order, orderItem } from "@/db";
+import { orderCustomerJoin } from "@/features/orders/order-customer.server";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { formatDueDate, formatDueTime } from "@/components/orders/formatDue";
 import { formatDollars } from "@/lib/money";
@@ -20,7 +21,7 @@ const orders = await db
     id: order.id,
     name: order.name,
     totalCostCents: order.totalCostCents,
-    customerName: order.customerName,
+    customerName: customer.name,
     dueDate: order.dueDate,
     dueTime: order.dueTime,
     fulfillmentMethod: order.fulfillmentMethod,
@@ -29,6 +30,7 @@ const orders = await db
   })
   .from(order)
   .leftJoin(orderItem, eq(orderItem.orderId, order.id))
+  .leftJoin(customer, orderCustomerJoin)
   .where(eq(order.userId, user.id))
   .groupBy(order.id)
   .orderBy(desc(order.updatedAt));
