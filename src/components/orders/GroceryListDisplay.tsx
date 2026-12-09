@@ -5,6 +5,7 @@ import {
   formatDisplayQty,
 } from "@/lib/grocery/display-units";
 import type { GroceryListResult } from "@/lib/grocery/aggregate";
+import { summarizeGroceryCost } from "@/lib/grocery/cost-estimate";
 
 type GroceryRow = GroceryListResult["totals"][number];
 
@@ -12,6 +13,8 @@ interface GroceryListDisplayProps {
   grocery: GroceryListResult;
   showCost?: boolean;
   showTotal?: boolean;
+  showActions?: boolean;
+  recipeEditHref?: string;
 }
 
 function batchContext(batches: number): string {
@@ -62,19 +65,9 @@ function buildPlainTextList(
     }
   }
 
-  const hasPricedRows = grocery.totals.some((row) => row.estimatedCostCents != null);
-  const hasExcludedLines = grocery.totals.some((row) => row.estimatedCostCents == null) ||
-    grocery.issues.unmapped.length > 0 ||
-    grocery.issues.missingQuantityOrUnit.length > 0 ||
-    grocery.issues.missingCost.length > 0 ||
-    grocery.issues.cannotConvert.some((issue) => issue.kind !== "cannot-combine");
   if (showCost && (grocery.totals.length > 0 || lines.length > 0)) {
-    if (!hasPricedRows || grocery.totalEstimatedCostCents == null) {
-      lines.push("Cost estimate unavailable");
-    } else {
-      const label = hasExcludedLines ? "Known-cost subtotal" : "Estimated total";
-      lines.push(`${label}: ${formatDollars(grocery.totalEstimatedCostCents)}`);
-    }
+    const { label, cents } = summarizeGroceryCost(grocery);
+    lines.push(cents === null ? label : `${label}: ${formatDollars(cents)}`);
   }
 
   return lines.join("\n");
@@ -84,6 +77,8 @@ export function GroceryListDisplay({
   grocery,
   showCost = true,
   showTotal = true,
+  showActions = true,
+  recipeEditHref,
 }: GroceryListDisplayProps) {
   const [copied, setCopied] = useState(false);
 
@@ -118,22 +113,17 @@ export function GroceryListDisplay({
     );
   }
 
-  const hasPricedRows = grocery.totals.some((row) => row.estimatedCostCents != null);
-  const hasExcludedLines = grocery.totals.some((row) => row.estimatedCostCents == null) ||
-    grocery.issues.unmapped.length > 0 ||
-    grocery.issues.missingQuantityOrUnit.length > 0 ||
-    grocery.issues.missingCost.length > 0 ||
-    grocery.issues.cannotConvert.some((issue) => issue.kind !== "cannot-combine");
-  const costLabel = !hasPricedRows || grocery.totalEstimatedCostCents == null
-    ? "Cost estimate unavailable"
-    : hasExcludedLines
-      ? "Known-cost subtotal"
-      : "Estimated total";
+  const { label: costLabel, cents: totalCents } = summarizeGroceryCost(grocery);
+
+  function issueContext(issue: { recipeId: string; recipeTitle: string; batches: number; displayText: string }) {
+    if (recipeEditHref) return issue.displayText;
+    return <><a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>{` (${batchContext(issue.batches)}): ${issue.displayText}`}</>;
+  }
 
   return (
     <div className="space-y-4">
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-2">
+      {showActions && <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={handleCopy}
@@ -180,7 +170,7 @@ export function GroceryListDisplay({
           </svg>
           Share
         </button>
-      </div>
+      </div>}
 
       {/* Ingredient list */}
       {grocery.totals.length > 0 && (
@@ -223,8 +213,7 @@ export function GroceryListDisplay({
                 <ul className="mt-1 list-inside list-disc space-y-1">
                   {grocery.issues.unmapped.map((issue, index) => (
                     <li key={`${issue.recipeId}:unmapped:${index}`}>
-                      <a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>
-                      {` (${batchContext(issue.batches)}): ${issue.displayText} — Ingredient is not mapped.`}
+                      {issueContext(issue)} — Ingredient is not mapped.
                     </li>
                   ))}
                 </ul>
@@ -236,8 +225,7 @@ export function GroceryListDisplay({
                 <ul className="mt-1 list-inside list-disc space-y-1">
                   {grocery.issues.missingQuantityOrUnit.map((issue, index) => (
                     <li key={`${issue.recipeId}:measurement:${index}`}>
-                      <a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>
-                      {` (${batchContext(issue.batches)}): ${issue.displayText} — Add a recipe quantity and unit.`}
+                      {issueContext(issue)} — Add a recipe quantity and unit.
                     </li>
                   ))}
                 </ul>
@@ -249,8 +237,7 @@ export function GroceryListDisplay({
                 <ul className="mt-1 list-inside list-disc space-y-1">
                   {visibleConversionIssues.map((issue, index) => (
                     <li key={`${issue.recipeId}:${issue.groupKey ?? issue.kind}:${index}`}>
-                      <a href={`/recipes/${issue.recipeId}`} className="underline underline-offset-2">{issue.recipeTitle}</a>
-                      {` (${batchContext(issue.batches)}): ${issue.displayText} — ${issue.reason}`}
+                      {issueContext(issue)} — {issue.reason}
                     </li>
                   ))}
                 </ul>
@@ -270,6 +257,9 @@ export function GroceryListDisplay({
               </div>
             )}
           </div>
+          {recipeEditHref && (grocery.issues.unmapped.length > 0 || grocery.issues.missingQuantityOrUnit.length > 0 || visibleConversionIssues.length > 0) && (
+            <a href={recipeEditHref} className="mt-3 inline-block underline underline-offset-2">Edit recipe ingredients</a>
+          )}
         </section>
       )}
 
@@ -279,9 +269,9 @@ export function GroceryListDisplay({
           <span className="text-sm font-medium text-card-foreground">
             {costLabel}
           </span>
-          {hasPricedRows && grocery.totalEstimatedCostCents != null && (
+          {totalCents !== null && (
             <span className="min-w-0 text-right font-display text-lg tabular-nums text-primary-on-card [overflow-wrap:anywhere]">
-              {formatDollars(grocery.totalEstimatedCostCents)}
+              {formatDollars(totalCents)}
             </span>
           )}
         </div>

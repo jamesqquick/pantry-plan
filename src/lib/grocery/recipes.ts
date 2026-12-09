@@ -40,6 +40,12 @@ function missingCostNotice(issue: GroceryListResult["issues"]["missingCost"][num
   };
 }
 
+export async function loadOwnedRecipeCostEstimate(db: Db, userId: string, recipeId: string): Promise<GroceryListResult | null> {
+  const { recipes: [ownedRecipe] } = await loadOwnedOrderRecipeData(db, userId, [recipeId]);
+  if (!ownedRecipe) return null;
+  return buildGroceryList({ recipes: [ownedRecipe], orderItems: [{ recipeId, batches: 1 }] });
+}
+
 export async function loadOwnedRecipeAvailability(
   db: Db,
   userId: string,

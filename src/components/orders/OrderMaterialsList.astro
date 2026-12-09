@@ -2,11 +2,11 @@
 import type { OrderMaterial } from "@/db/schema/materials";
 import { formatMaterialUnit, formatMaterialUnitCost, materialLineCost } from "@/features/materials/materials";
 import { formatDollars } from "@/lib/money";
-import OrderListSection from "./OrderListSection.astro";
+import DisclosureSection from "@/components/ui/DisclosureSection.astro";
 interface Props { items: OrderMaterial[] }
 const { items } = Astro.props;
 ---
-<OrderListSection id="order-materials" title="Materials" countLabel={`${items.length} ${items.length === 1 ? "material" : "materials"}`}>
+<DisclosureSection id="order-materials" title="Materials" summaryLabel={`${items.length} ${items.length === 1 ? "material" : "materials"}`}>
   {items.length ? <>
     <ul class="divide-y divide-border border-y border-border">
       {items.map((item) => <li class="grid min-w-0 grid-cols-1 items-center gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6">
@@ -19,4 +19,4 @@ const { items } = Astro.props;
       </li>)}
     </ul>
   </> : <p class="text-sm text-muted-foreground">No materials added to this order.</p>}
-</OrderListSection>
+</DisclosureSection>
