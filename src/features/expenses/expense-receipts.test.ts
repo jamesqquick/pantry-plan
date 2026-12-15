@@ -137,6 +137,16 @@ it("validates file size and actual content before storing", async () => {
   expect(put).not.toHaveBeenCalled();
 });
 
+it("accepts a valid receipt when the browser reports a generic MIME type", async () => {
+  const genericMimeFile = new File(["%PDF-1.7\\nprivate receipt"], "receipt.pdf", {
+    type: "application/octet-stream",
+  });
+
+  await uploadExpenseReceipt(db.db, storage.bucket, "cook", "purchase", genericMimeFile);
+
+  expect((await getExpenseReceipt(db.db, "cook", "purchase"))?.contentType).toBe("application/pdf");
+});
+
 it("revokes access immediately and queues cleanup on removal and expense deletion", async () => {
   await uploadExpenseReceipt(db.db, storage.bucket, "cook", "purchase", pdfFile());
   const receipt = await getExpenseReceipt(db.db, "cook", "purchase");

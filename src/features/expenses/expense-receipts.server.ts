@@ -99,7 +99,10 @@ export async function uploadExpenseReceipt(
   const bytes = new Uint8Array(await file.arrayBuffer());
   const contentType = sniffContentType(bytes);
   if (!contentType) throw new ExpenseReceiptError("unsupported_type");
-  if (file.type && file.type !== contentType) throw new ExpenseReceiptError("invalid_file");
+  const declaredType = file.type.toLowerCase();
+  if (Object.hasOwn(MIME_EXTENSIONS, declaredType) && declaredType !== contentType) {
+    throw new ExpenseReceiptError("invalid_file");
+  }
 
   const storageKey = receiptKey();
   let uploaded = false;
