@@ -27,6 +27,7 @@ import {
   tag,
 } from "@/db";
 import { chunkRows } from "@/db/chunked-insert";
+import { recipeTitleKey } from "@/lib/search/recipe-title-key";
 import { chunkInValues } from "@/db/chunked-read";
 import {
   buildPreferredIngredientMap,
@@ -308,6 +309,7 @@ export const recipes = {
           id: recipeId,
           userId: user.id,
           title: input.title,
+          titleSearchKey: recipeTitleKey(input.title),
           sourceUrl: input.sourceUrl || null,
           imageUrl: input.imageUrl || null,
           servings: input.servings ?? null,
@@ -409,7 +411,10 @@ export const recipes = {
 
       // Build partial update for core fields — only set what was provided.
       const patch: Partial<typeof recipe.$inferInsert> = {};
-      if (input.title !== undefined) patch.title = input.title;
+      if (input.title !== undefined) {
+        patch.title = input.title;
+        patch.titleSearchKey = recipeTitleKey(input.title);
+      }
       if (input.sourceUrl !== undefined) patch.sourceUrl = input.sourceUrl || null;
       const previousPhotoKey = existingRows[0]!.imageStorageKey;
       if (input.imageUrl !== undefined && input.imageUrl !== existingRows[0]!.imageUrl) {
@@ -613,6 +618,7 @@ export const recipes = {
             id: copyId,
             userId: user.id,
             title: `Copy of ${source.title}`,
+            titleSearchKey: recipeTitleKey(`Copy of ${source.title}`),
             sourceUrl: source.sourceUrl,
             imageUrl: copyKey ? recipePhotoUrl(copyId) : source.imageUrl,
             imageStorageKey: copyKey,

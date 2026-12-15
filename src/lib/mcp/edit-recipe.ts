@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { recipe, recipeIngredient, recipeInstruction, recipeTag } from "@/db";
+import { recipeTitleKey } from "@/lib/search/recipe-title-key";
 import type { EditRecipeToolInput } from "@/features/mcp/mcp.schemas";
 import { chunkRows } from "@/db/chunked-insert";
 import { validateIngredientMeasurements } from "@/features/recipes/ingredient-measurements";
@@ -64,7 +65,10 @@ export async function editMcpRecipe(
   if (photo && photoStorage) await putRecipePhoto(photoStorage.bucket, input.recipeId, photo.bytes, photo.contentType);
 
   const patch: Partial<typeof recipe.$inferInsert> = { updatedAt: new Date() };
-  if (input.title !== undefined) patch.title = input.title;
+  if (input.title !== undefined) {
+    patch.title = input.title;
+    patch.titleSearchKey = recipeTitleKey(input.title);
+  }
   if (input.sourceUrl !== undefined) patch.sourceUrl = input.sourceUrl || null;
   if (photo) {
     patch.imageUrl = recipePhotoUrl(input.recipeId);

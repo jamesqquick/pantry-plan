@@ -1,0 +1,86 @@
+<script>
+  import { navigate } from "astro:transitions/client";
+
+  const selector = "input[data-list-search]";
+  const liveSearch = Symbol("list-search");
+  let timer: number | undefined;
+  let draft: { id: string; value: string; start: number | null; end: number | null } | undefined;
+
+  function isSearch(element: EventTarget | null): element is HTMLInputElement {
+    return element instanceof HTMLInputElement && element.matches(selector);
+  }
+
+  function queueSearch(id: string) {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      const input = document.getElementById(id);
+      if (!isSearch(input) || !input.form) return;
+      const submitter = input.form.querySelector<HTMLButtonElement>("[data-list-search-submit]");
+      if (!submitter) return;
+      const url = new URL(input.form.action);
+      for (const [name, value] of new FormData(input.form, submitter)) {
+        if (name === "page" || typeof value !== "string") continue;
+        const criterion = name === input.name ? value.trim() : value;
+        if (criterion) url.searchParams.append(name, criterion);
+      }
+
+      const current = new URL(location.href);
+      current.searchParams.delete("page");
+      for (const name of new Set(current.searchParams.keys())) current.searchParams.delete(name, "");
+      current.searchParams.sort();
+      url.searchParams.sort();
+      if (url.href !== current.href) void navigate(url.href, { info: liveSearch });
+    }, 300);
+  }
+
+  function scheduleSearch(event: Event) {
+    if (!isSearch(event.target)) return;
+    window.clearTimeout(timer);
+    if (!(event instanceof InputEvent && event.isComposing)) queueSearch(event.target.id);
+  }
+
+  document.addEventListener("input", scheduleSearch);
+  document.addEventListener("compositionend", scheduleSearch);
+  document.addEventListener("submit", (event) => {
+    if (event.target instanceof HTMLFormElement && event.target.querySelector(selector)) {
+      window.clearTimeout(timer);
+    }
+  }, { capture: true });
+  document.addEventListener("astro:before-preparation", (event) => {
+    if (event.info !== liveSearch) window.clearTimeout(timer);
+  });
+  document.addEventListener("astro:before-swap", (event) => {
+    const input = document.activeElement;
+    draft = event.info === liveSearch && isSearch(input)
+      ? { id: input.id, value: input.value, start: input.selectionStart, end: input.selectionEnd }
+      : undefined;
+  });
+  document.addEventListener("astro:after-swap", () => {
+    if (!draft) return;
+    const { id, value, start, end } = draft;
+    draft = undefined;
+    const input = document.getElementById(id);
+    if (!isSearch(input)) return;
+    const responseSearch = input.value;
+    // Keep any typing that happened before the in-flight response arrived.
+    input.value = value;
+    input.focus({ preventScroll: true });
+    if (start !== null && end !== null) input.setSelectionRange(start, end);
+    if (value.trim() !== responseSearch) queueSearch(id);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey ||
+      event.shiftKey || event.isComposing || event.defaultPrevented
+    ) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+    ) return;
+    const input = document.querySelector<HTMLInputElement>(selector);
+    if (!input) return;
+    event.preventDefault();
+    input.focus();
+  });
+</script>

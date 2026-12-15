@@ -5,6 +5,7 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recipe, recipeIngredient, recipeInstruction } from "@/db";
 import { chunkRows } from "@/db/chunked-insert";
+import { recipeTitleKey } from "@/lib/search/recipe-title-key";
 import { canReadPublicRecipe, hasManagedPhoto, publicRecipeWhere, publicSourceUrl } from "@/lib/recipes/public-recipe";
 import { recipePhotoHeaders } from "@/lib/recipes/recipe-photo-read";
 import { recipePhotoKey, recipePhotoUrl, removeRecipePhoto } from "@/lib/recipes/recipe-photos";
@@ -87,6 +88,7 @@ export const savePublicRecipe = defineAction({
           id: sql`case when exists (${stillPublic.getSQL()}) then ${copyId} end`,
           userId: user.id,
           title: source.title,
+          titleSearchKey: recipeTitleKey(source.title),
           sourceUrl,
           imageUrl: copyKey ? recipePhotoUrl(copyId) : null,
           imageStorageKey: copyKey,

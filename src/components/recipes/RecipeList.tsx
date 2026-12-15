@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Camera, Clock3, Search, Users } from "lucide-react";
-import { fuzzyFilterRecipes } from "@/lib/search/fuzzy-recipe";
+import type { CSSProperties } from "react";
+import { Camera, Clock3, Users } from "lucide-react";
 import { formatTagName } from "@/lib/tags";
 import { Button } from "@/components/ui/Button";
+import { ListSearchField } from "@/components/ui/ListSearchField";
 import { TagBadge } from "@/components/ui/TagBadge";
 import { TagToggle } from "@/components/ui/TagToggle";
 import { formatTotalTime, monogram, sourceLabel, toneFor, topTags } from "./recipe-card-utils";
@@ -17,68 +17,36 @@ export type RecipeCardData = {
   prepTimeMinutes: number | null;
   cookTimeMinutes: number | null;
   totalTimeMinutes: number | null;
-  lastViewedAt: number | null;
-  updatedAt: number;
   tags: { id: string; name: string }[];
 };
 
 export interface RecipeListProps {
   recipes: RecipeCardData[];
   allTags: { id: string; name: string; n: number }[];
+  search: string;
+  tagId: string;
+  page: number;
+  total: number;
+  firstPageHref: string;
 }
 
-export default function RecipeList({ recipes, allTags }: RecipeListProps) {
-  const [query, setQuery] = useState("");
-  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
-  const [showAllTags, setShowAllTags] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
+export default function RecipeList({
+  recipes, allTags, search, tagId, page, total, firstPageHref,
+}: RecipeListProps) {
   const rankedTags = topTags(allTags);
-  const visibleTags = showAllTags ? rankedTags : rankedTags.slice(0, 6);
-  const selectedTag = rankedTags.find((tag) => tag.id === selectedTagId);
-  if (selectedTag && !visibleTags.some((tag) => tag.id === selectedTag.id)) {
-    visibleTags.push(selectedTag);
-  }
-  const hiddenTagCount = rankedTags.length - visibleTags.length;
+  const selectedTag = rankedTags.find((tag) => tag.id === tagId);
+  const visibleTags = rankedTags.slice(0, 6);
+  if (selectedTag && !visibleTags.includes(selectedTag)) visibleTags.push(selectedTag);
+  const hiddenTags = rankedTags.filter((tag) => !visibleTags.includes(tag));
+  const renderTag = (tag: (typeof rankedTags)[number]) => (
+    <TagToggle key={tag.id} selected={tagId === tag.id} name="tag"
+      value={tagId === tag.id ? "" : tag.id} count={tag.n}
+      size="default" className="min-h-11">
+      {formatTagName(tag.name)}
+    </TagToggle>
+  );
 
-  useEffect(() => {
-    function focusSearch(event: KeyboardEvent) {
-      const target = event.target;
-      if (
-        event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey ||
-        event.shiftKey || event.isComposing || event.defaultPrevented
-      ) return;
-      if (
-        target instanceof Element &&
-        target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
-      ) return;
-      if (!searchRef.current) return;
-      event.preventDefault();
-      searchRef.current.focus();
-    }
-    document.addEventListener("keydown", focusSearch);
-    return () => document.removeEventListener("keydown", focusSearch);
-  }, []);
-
-  // Fuzzy title match for query, exact tag-id match for the tag filter.
-  const filtered = useMemo(() => {
-    let list = recipes;
-    if (selectedTagId) {
-      list = list.filter((r) => r.tags.some((t) => t.id === selectedTagId));
-    }
-    if (query.trim().length > 0) {
-      const matched = fuzzyFilterRecipes(
-        list.map((r) => ({ id: r.id, title: r.title })),
-        query
-      );
-      const idOrder = new Map(matched.map((o, i) => [o.id, i]));
-      list = list
-        .filter((r) => idOrder.has(r.id))
-        .sort((a, b) => idOrder.get(a.id)! - idOrder.get(b.id)!);
-    }
-    return list;
-  }, [recipes, query, selectedTagId]);
-
-  if (recipes.length === 0) {
+  if (!total && page === 1 && !search && !tagId) {
     return (
       <div className="recipe-empty">
         <div className="mx-auto mb-4 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary-icon-bg text-primary-icon-fg">
@@ -112,85 +80,60 @@ export default function RecipeList({ recipes, allTags }: RecipeListProps) {
 
   return (
     <div className="recipe-list">
-      <div className="recipe-toolbar">
-        <label className="recipe-search">
-          <span className="sr-only">Search recipes by title</span>
-          <Search aria-hidden="true" />
-          <input
-            ref={searchRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search your recipes"
-            aria-keyshortcuts="/"
-          />
-          <kbd aria-hidden="true">/</kbd>
-        </label>
+      <form className="recipe-toolbar" action="/recipes" method="get" role="search">
+        <ListSearchField id="recipe-search" label="Search recipes by title" placeholder="Search your recipes"
+          search={search} submitName="tag" submitValue={tagId} />
 
         <div className="recipe-filter-row">
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by tag">
             <TagToggle
-              selected={selectedTagId === null}
-              onClick={() => setSelectedTagId(null)}
-              count={recipes.length}
+              selected={!tagId}
+              name="tag"
+              value=""
+              count={total}
               size="default"
               className="min-h-11"
             >
               All
             </TagToggle>
-            {visibleTags.map((t) => (
-              <TagToggle
-                key={t.id}
-                selected={selectedTagId === t.id}
-                onClick={() =>
-                  setSelectedTagId((prev) => (prev === t.id ? null : t.id))
-                }
-                count={t.n}
-                size="default"
-                className="min-h-11"
-              >
-                {formatTagName(t.name)}
-              </TagToggle>
-            ))}
-            {(hiddenTagCount > 0 || (showAllTags && rankedTags.length > 6)) && (
-              <button
-                type="button"
-                className="recipe-more-tags"
-                aria-expanded={showAllTags}
-                onClick={() => setShowAllTags((prev) => !prev)}
-              >
-                {showAllTags ? "Less" : `+${hiddenTagCount} more`}
-              </button>
-            )}
+            {visibleTags.map(renderTag)}
           </div>
           <p className="recipe-result-count" role="status" aria-atomic="true">
-            Showing {filtered.length} of {recipes.length}
+            Showing {recipes.length} of {total}
           </p>
         </div>
-      </div>
+        {hiddenTags.length > 0 && (
+          <details>
+            <summary className="recipe-more-tags w-fit">+{hiddenTags.length} more {hiddenTags.length === 1 ? "tag" : "tags"}</summary>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="More tags">
+              {hiddenTags.map(renderTag)}
+            </div>
+          </details>
+        )}
+      </form>
 
-      {filtered.length === 0 ? (
+      {recipes.length === 0 ? (
         <div className="recipe-empty">
-          <h2 className="font-display text-2xl text-foreground">Nothing here yet.</h2>
+          <h2 className="font-display text-2xl text-foreground">
+            {page > 1 ? "No recipes on this page" : "Nothing here yet."}
+          </h2>
           <p className="mt-2 text-muted-foreground">
-            No recipes match{query.trim() ? ` "${query.trim()}"` : ""}{selectedTag ? ` in ${formatTagName(selectedTag.name)}` : ""}.
-            {" "}Try another search or clear the filters.
+            {page > 1 ? "Return to the first page to see the results." : (
+              <>No recipes match{search ? ` "${search}"` : ""}{selectedTag ? ` in ${formatTagName(selectedTag.name)}` : ""}.
+                {" "}Try another search or clear the filters.</>
+            )}
           </p>
           <Button
             variant="secondary"
             className="mt-6"
-            onClick={() => {
-              setQuery("");
-              setSelectedTagId(null);
-              searchRef.current?.focus();
-            }}
+            href={page > 1 ? firstPageHref : "/recipes"}
           >
-            Clear search and filters
+            {page > 1 ? "Back to first page" : "Clear search and filters"}
           </Button>
         </div>
       ) : (
         <ul className="recipe-grid" aria-label="Recipes">
-          {filtered.map((r, index) => {
+          {recipes.map((r, index) => {
             const time = formatTotalTime(r);
             const source = sourceLabel(r.sourceUrl);
             return (

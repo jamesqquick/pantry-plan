@@ -208,6 +208,33 @@ local values in `.dev.vars` before using authenticated or AI-backed features.
 For Google sign-in locally, configure `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET`.
 
+### Search on paginated lists
+
+Use [Recipes](src/pages/recipes/index.astro) as the example. Read search,
+filters, sort, and page from the URL. Apply the criteria in D1 before fetching a
+bounded page, and server-render the results. Use a GET form and pagination
+links so the list works without JavaScript. When criteria change, submit without
+`page`; when paging, keep the current criteria in the links.
+
+For text search, put [`ListSearchField`](src/components/ui/ListSearchField.tsx)
+inside the GET form and include
+[`DebouncedListSearch`](src/components/ui/DebouncedListSearch.astro) on the Astro
+page. It submits after 300 ms of idle typing. Enter and the Search button
+submit immediately and cancel any pending automatic submit. Both paths use
+the same route, query parameters, and server-rendered results.
+Keep focus and typed text on automatic updates, wait for text composition to
+finish, and let Back and Forward restore the search and results from the URL.
+
+Before deploying Recipes pagination, apply the D1 migrations and run
+`pnpm db:backfill-recipe-search production` against the production database.
+If merging triggers a production deploy, complete these steps before merging.
+For local development or Worker Previews, use `local` or `preview` after applying
+that database's migrations. The remote targets use `CLOUDFLARE_API_TOKEN` with
+D1 write access to the selected database's account. The command can be rerun
+and leaves recipe timestamps intact. Run it again after the previous Worker
+stops serving writes. If you roll back and later redeploy, repeat the backfill:
+older Workers invalidate keys when they rename recipes.
+
 ### Testing the recipe sharing flag
 
 The `public-recipe-sharing` Flagship flag defaults to off. To enable it in a
@@ -275,9 +302,16 @@ pnpm exec astro check
 pnpm build
 ```
 
-At release time, confirm the production target in `wrangler.jsonc`, apply its
-migrations with `pnpm db:migrate:remote`, then deploy through `pnpm deploy`.
-After deployment:
+At release time, confirm the production target in `wrangler.jsonc`, then run:
+
+```bash
+pnpm db:migrate:remote
+pnpm db:backfill-recipe-search production
+pnpm deploy
+```
+
+Run `pnpm db:backfill-recipe-search production` again once the previous Worker
+stops serving writes. Then verify the OAuth setup:
 
 1. Sign in as an administrator and open **Profile → ChatGPT publisher setup**.
 2. Save the exact redirect URI shown in ChatGPT's MCP server settings. The
@@ -319,7 +353,8 @@ configured, and recipe search uses D1 title matching.
 
 1. Confirm that the Preview D1, KV, and R2 resources in `wrangler.jsonc` exist
    and contain test data only. Apply the base branch's migrations to the
-   shared Preview D1 database with `pnpm db:migrate:preview`.
+   shared Preview D1 database with `pnpm db:migrate:preview`, then run
+   `pnpm db:backfill-recipe-search preview`.
 2. In `pantry-plan`'s **Previews Base** runtime settings, set a Preview-only
    `AUTH_SECRET`. Check that Previews Base has no production bindings or
    credentials. Existing Previews may need the secret set individually.
@@ -344,11 +379,12 @@ configured, and recipe search uses D1 title matching.
 The workflow does not apply remote migrations. For a PR that changes SQL
 migrations, create a dedicated test D1 database and update the database name
 and ID in both `previews.d1_databases` in `wrangler.jsonc` and `PREVIEW_DB` in
-`wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` against that
-database before deploying. Remove those temporary binding changes before
-merging, and clean up the dedicated database separately after review. Update
-the shared Preview schema by running `pnpm db:migrate:preview` from updated
-`main` when the migration lands.
+`wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` and
+`pnpm db:backfill-recipe-search preview` against that database before deploying.
+Remove those temporary binding changes before merging, and clean up the
+dedicated database separately after review. Run both commands for shared
+Preview D1 from updated `main` when the migration lands, and rerun the backfill
+once older Previews stop serving writes.
 
 #### Updating Preview test data
 

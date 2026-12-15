@@ -6,6 +6,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 import { cuidPk, createdAt, updatedAt } from "./_shared";
 import { user } from "./users";
 import { ingredient } from "./ingredients";
@@ -19,6 +20,7 @@ export const recipe = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
+    titleSearchKey: text("titleSearchKey"),
     sourceUrl: text("sourceUrl"),
     imageUrl: text("imageUrl"),
     imageStorageKey: text("imageStorageKey"),
@@ -36,6 +38,9 @@ export const recipe = sqliteTable(
   },
   (t) => [
     index("Recipe_userId_idx").on(t.userId),
+    index("Recipe_userId_updatedAt_id_idx").on(t.userId, t.updatedAt, t.id),
+    index("Recipe_missingTitleSearchKey_idx").on(t.userId, t.id)
+      .where(sql`${t.titleSearchKey} is null`),
     index("Recipe_userId_lastViewedAt_idx").on(t.userId, t.lastViewedAt),
     uniqueIndex("Recipe_publicSlug_key").on(t.publicSlug),
   ]

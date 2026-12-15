@@ -8,6 +8,7 @@ import {
   tag,
 } from "@/db";
 import { chunkRows } from "@/db/chunked-insert";
+import { recipeTitleKey } from "@/lib/search/recipe-title-key";
 import type { SaveImportedRecipeTextOnlyInput } from "@/features/import/import.schemas";
 import { createId } from "@paralleldrive/cuid2";
 import { parseScalableIngredientLine } from "@/lib/ingredients/parse-ingredient-line-structured";
@@ -81,6 +82,7 @@ export async function createTextOnlyRecipe(
       id: recipeId,
       userId,
       title: recipeData.title,
+      titleSearchKey: recipeTitleKey(recipeData.title),
       sourceUrl: recipeData.sourceUrl || null,
       imageUrl: recipeData.imageUrl || null,
       servings: recipeData.servings ?? null,
