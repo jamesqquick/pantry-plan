@@ -1,0 +1,125 @@
+---
+import { Carrot, ChevronLeft, ChevronRight } from "lucide-react";
+import ListFilterForm from "@/components/ui/ListFilterForm.astro";
+import ListResultsSummary from "@/components/ui/ListResultsSummary.astro";
+import type { ingredient } from "@/db";
+
+interface Props {
+  ingredients: Pick<typeof ingredient.$inferSelect, "id" | "name" | "userId" | "category">[];
+  search: string;
+  category: string;
+  source: string;
+  categories: string[];
+  totalCount: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+const { ingredients, search, category, source, categories, totalCount, page, limit, totalPages } = Astro.props;
+const hasFilters = Boolean(search || category || source !== "all");
+const outOfRange = page > totalPages;
+const categoryOptions = category && !categories.includes(category) ? [...categories, category] : categories;
+const selectClass = "select-control min-h-(--list-control-height) w-full min-w-0 bg-card px-3 text-body";
+const linkClass = "inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground";
+
+function listHref(targetPage: number, clear = false) {
+  const params = new URLSearchParams();
+  if (!clear) {
+    if (search) params.set("search", search);
+    if (category) params.set("category", category);
+    if (source !== "all") params.set("source", source);
+  }
+  if (limit !== 25) params.set("limit", String(limit));
+  if (targetPage > 1) params.set("page", String(targetPage));
+  return params.size ? `/ingredients?${params}` : "/ingredients";
+}
+---
+
+<div class="space-y-6">
+  <ListFilterForm
+    action="/ingredients"
+    aria-label="Search and filter ingredients"
+    searchField={{ id: "ingredient-list-search", label: "Search ingredients", placeholder: "Search by name…", search }}
+  >
+    <div slot="filters" class="grid grid-cols-2 gap-2">
+      <div class="grid min-w-0 gap-1">
+        <label for="ingredient-filter-category" class="text-sm font-medium">Category</label>
+        <select id="ingredient-filter-category" name="category" class={selectClass}>
+          <option value="">All categories</option>
+          {categoryOptions.map((name) => <option value={name} selected={name === category}>{name}</option>)}
+        </select>
+      </div>
+      <div class="grid min-w-0 gap-1">
+        <label for="ingredient-filter-source" class="text-sm font-medium">Source</label>
+        <select id="ingredient-filter-source" name="source" class={selectClass}>
+          <option value="">All sources</option>
+          <option value="global" selected={source === "global"}>Global</option>
+          <option value="mine" selected={source === "mine"}>My ingredients</option>
+        </select>
+      </div>
+    </div>
+    {limit !== 25 && <input type="hidden" name="limit" value={limit} />}
+  </ListFilterForm>
+
+  <ListResultsSummary
+    count={{ total: totalCount, singular: "ingredient", plural: "ingredients" }}
+    clearHref={hasFilters ? listHref(1, true) : undefined}
+  />
+
+  {outOfRange ? (
+    <p class="text-sm text-muted-foreground">
+      This page is out of range. <a class="underline" href={listHref(1)}>Go to the first page</a>.
+    </p>
+  ) : ingredients.length === 0 ? (
+    <div class="rounded-lg border border-dashed border-border bg-card/50 p-12 text-center">
+      <div class="mx-auto mb-4 inline-flex size-14 items-center justify-center rounded-full bg-primary-icon-bg text-primary-icon-fg">
+        <Carrot className="size-7" strokeWidth={1.8} aria-hidden="true" />
+      </div>
+      <h2 class="font-display text-xl text-card-foreground">
+        {hasFilters ? "No ingredients match your filters" : "No custom ingredients yet"}
+      </h2>
+      <p class="mt-1 text-body text-muted-foreground">
+        {hasFilters ? "Try another search or clear the filters." : "Browse the global catalog or create your first custom ingredient."}
+      </p>
+    </div>
+  ) : (
+    <ul class="divide-y divide-border rounded-lg border border-border bg-card" aria-label="Ingredients">
+      {ingredients.map((item) => (
+        <li>
+          <a
+            href={`/ingredients/${item.id}`}
+            class="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-primary/5"
+          >
+            <div class="min-w-0">
+              <p class="truncate font-medium text-card-foreground">{item.name}</p>
+              {item.category && <p class="mt-0.5 truncate text-meta text-muted-foreground">{item.category}</p>}
+            </div>
+            <span class:list={[
+              "shrink-0 rounded-full px-2 py-0.5 text-meta font-semibold leading-tight sm:text-[10px]",
+              item.userId === null ? "bg-blue-50 text-blue-700" : "bg-purple-50 text-purple-700",
+            ]}>
+              {item.userId === null ? "Global" : "Custom"}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  {!outOfRange && totalPages > 1 && (
+    <nav aria-label="Ingredients pagination" class="flex items-center justify-between gap-4 text-sm">
+      {page > 1 ? (
+        <a href={listHref(page - 1)} rel="prev" class={linkClass}>
+          <ChevronLeft className="size-4" aria-hidden="true" /> Previous
+        </a>
+      ) : <span />}
+      <span class="text-muted-foreground tabular-nums">Page {page} of {totalPages}</span>
+      {page < totalPages ? (
+        <a href={listHref(page + 1)} rel="next" class={linkClass}>
+          Next <ChevronRight className="size-4" aria-hidden="true" />
+        </a>
+      ) : <span />}
+    </nav>
+  )}
+</div>
