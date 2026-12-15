@@ -2,7 +2,7 @@ import { Search } from "lucide-react";
 import { Button } from "./Button";
 import "./ListSearchField.css";
 
-export function ListSearchField({ id, label, placeholder, search, maxLength, showSubmit = true, submitName, submitValue }: {
+export function ListSearchField({ id, label, placeholder, search, maxLength, showSubmit = true, submitName, submitValue, liveSearch = true }: {
   id: string;
   label: string;
   placeholder: string;
@@ -11,6 +11,7 @@ export function ListSearchField({ id, label, placeholder, search, maxLength, sho
   showSubmit?: boolean;
   submitName?: string;
   submitValue?: string;
+  liveSearch?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -24,10 +25,10 @@ export function ListSearchField({ id, label, placeholder, search, maxLength, sho
           defaultValue={search}
           maxLength={maxLength}
           placeholder={placeholder}
-          aria-keyshortcuts="/"
-          data-list-search
+          aria-keyshortcuts={liveSearch ? "/" : undefined}
+          data-list-search={liveSearch ? true : undefined}
         />
-        <kbd aria-hidden="true">/</kbd>
+        {liveSearch && <kbd aria-hidden="true">/</kbd>}
       </label>
       {showSubmit && (
         <Button type="submit" name={submitName} value={submitValue} variant="secondary" className="min-h-(--list-control-height)" data-list-search-submit>
