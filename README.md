@@ -347,7 +347,17 @@ and ID in both `previews.d1_databases` in `wrangler.jsonc` and `PREVIEW_DB` in
 `wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` against that
 database before deploying. Remove those temporary binding changes before
 merging, and clean up the dedicated database separately after review. Update
-the shared Preview schema from the base branch when the migration lands.
+the shared Preview schema by running `pnpm db:migrate:preview` from updated
+`main` when the migration lands.
+
+#### Updating Preview test data
+
+Record any needed test data in the PR description. For a PR with a dedicated
+Preview database, add the test records there first. After merge, add only the
+synthetic records needed to verify the feature to shared Preview D1, under the
+appropriate Preview test account. Keep related records together and verify
+them in the Preview app. Preserve existing test accounts and data used by
+other branches.
 
 For a manual Preview, pass its stable origin, for example:
 
