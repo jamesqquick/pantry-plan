@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { OrderList } from "@/components/orders/OrderList";
+import OrderList from "@/components/orders/OrderList.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
 import { createDb } from "@/db";
@@ -12,15 +12,14 @@ export const prerender = false;
 
 const query = parseOrderListQuery(Astro.url.searchParams);
 const results = await loadOrderList(createDb(env.DB), Astro.locals.user!.id, query);
-const headers = new Headers({ Vary: "Accept", "Cache-Control": "private, no-store" });
-if (Astro.request.headers.get("Accept") === "application/json") {
-  return Response.json(results, { headers });
-}
+const cacheControl = "private, no-store";
 if (query.page !== results.query.page) {
-  headers.set("Location", orderListHref(results.query));
-  return new Response(null, { status: 302, headers });
+  return new Response(null, {
+    status: 302,
+    headers: { "Cache-Control": cacheControl, Location: orderListHref(results.query) },
+  });
 }
-for (const [name, value] of headers) Astro.response.headers.set(name, value);
+Astro.response.headers.set("Cache-Control", cacheControl);
 ---
 
 <AppLayout title="Orders — Quick Pantry">
@@ -49,6 +48,6 @@ for (const [name, value] of headers) Astro.response.headers.set(name, value);
       </a>
     </PageHeader>
 
-    <OrderList client:load initial={results} />
+    <OrderList {...results} />
   </div>
 </AppLayout>

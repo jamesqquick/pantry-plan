@@ -20,7 +20,7 @@ type MaterialFormProps = {
 };
 
 const SAVE_ERROR = "Couldn't save the material. Check your connection and try again.";
-const selectClass = "min-h-11 w-full rounded-input border border-input bg-card px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const selectClass = "select-control min-h-11 w-full bg-card px-3 text-body";
 
 export function MaterialForm({ initialMaterial, onSaved, onCancel }: MaterialFormProps) {
   const [name, setName] = useState(initialMaterial?.name ?? "");

@@ -352,7 +352,7 @@ export default function IngredientForm(props: IngredientFormProps) {
           </div>
           <div>
             <label htmlFor="category">Category</label>
-            <select id="category" name="category" className="ingredient-control" value={values.category}
+            <select id="category" name="category" className="ingredient-control select-control" value={values.category}
               onChange={(e) => set("category", e.target.value)} aria-invalid={shownError("category") ? true : undefined} aria-describedby="category-error">
               <option value="">No category</option>
               {props.categories.map((category) => <option key={category} value={category}>{category}</option>)}
@@ -445,7 +445,7 @@ export default function IngredientForm(props: IngredientFormProps) {
           <div className="ingredient-heading"><label htmlFor="display-unit">Grocery list unit</label>
             <IngredientFormHelp label="About grocery list unit">Make your list easier to shop from: choose pounds for flour or count for eggs. Auto uses count when an item weight is available, otherwise the unit you bought.</IngredientFormHelp>
           </div>
-          <select id="display-unit" name="preferredDisplayUnit" className="ingredient-control" value={preferred}
+          <select id="display-unit" name="preferredDisplayUnit" className="ingredient-control select-control" value={preferred}
             onChange={(e) => set("preferredDisplayUnit", e.target.value as IngredientDisplayUnit)}
             aria-invalid={shownError("preferredDisplayUnit") ? true : undefined}
             aria-describedby={`${displayHelp ? "display-help " : ""}preferredDisplayUnit-error`}>

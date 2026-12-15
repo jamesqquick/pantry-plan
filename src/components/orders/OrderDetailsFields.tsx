@@ -64,7 +64,7 @@ export function OrderDetailsFields({
             required
             value={details.status}
             onChange={(event) => onDetailsChange({ status: event.target.value as OrderStatus })}
-            className="flex h-10 w-full cursor-pointer rounded-input border border-input bg-card px-3 py-1.5 font-ui text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="select-control flex h-10 w-full bg-card px-3 py-1.5 font-ui text-sm text-foreground"
           >
             {ORDER_STATUSES.map((status) => (
               <option key={status} value={status}>

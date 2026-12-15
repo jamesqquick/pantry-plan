@@ -1,0 +1,23 @@
+---
+interface Props {
+  count?: { total: number; singular: string; plural: string };
+  clearHref?: string;
+}
+
+const { count, clearHref } = Astro.props;
+---
+
+{(count || clearHref) && (
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    {count && (
+      <p role="status" class="text-meta text-muted-foreground">
+        {`${count.total} ${count.total === 1 ? count.singular : count.plural} found`}
+      </p>
+    )}
+    {clearHref && (
+      <a class="ml-auto text-sm text-muted-foreground underline hover:text-foreground" href={clearHref}>
+        Clear search and filters
+      </a>
+    )}
+  </div>
+)}

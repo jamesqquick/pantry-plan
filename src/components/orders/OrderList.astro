@@ -1,0 +1,91 @@
+---
+import { ChevronLeft, ChevronRight, ShoppingCart } from "lucide-react";
+import ListResultsSummary from "@/components/ui/ListResultsSummary.astro";
+import { orderListHref } from "@/features/orders/order-list";
+import type { OrderListResult } from "@/features/orders/order-list.server";
+import { formatDollars } from "@/lib/money";
+import { formatDueDate, formatDueTime } from "./formatDue";
+import OrderListFilters from "./OrderListFilters.astro";
+import { OrderStatusBadge } from "./OrderStatusBadge";
+
+type Props = OrderListResult;
+
+const { orders, query, totalCount, totalPages } = Astro.props;
+const hasFilters = Boolean(query.search || query.status || query.fulfillment || query.date);
+const previous = query.page > 1 ? orderListHref({ ...query, page: query.page - 1 }) : undefined;
+const next = query.page < totalPages ? orderListHref({ ...query, page: query.page + 1 }) : undefined;
+const linkClass = "inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground";
+---
+
+<div class="space-y-6">
+  <OrderListFilters {query} />
+
+  <ListResultsSummary
+    count={{ total: totalCount, singular: "order", plural: "orders" }}
+    clearHref={hasFilters ? orderListHref({ sort: query.sort, page: 1 }) : undefined}
+  />
+
+  {orders.length === 0 ? (
+    <div class="rounded-lg border border-dashed border-border bg-card/50 p-12 text-center">
+      <div class="mx-auto mb-4 inline-flex size-14 items-center justify-center rounded-full bg-primary-icon-bg text-primary-icon-fg">
+        <ShoppingCart className="size-7" aria-hidden="true" />
+      </div>
+      <h2 class="font-display text-xl text-card-foreground">{hasFilters ? "No orders match" : "No orders yet"}</h2>
+      <p class="mt-1 text-body text-muted-foreground">
+        {hasFilters ? "Try another search or clear the filters." : "Record a customer request, choose recipes, and set batch sizes to build an order grocery list."}
+      </p>
+    </div>
+  ) : (
+    <ul class="space-y-3" aria-label="Orders">
+      {orders.map((order) => (
+        <li>
+          <a
+            href={`/orders/${order.id}`}
+            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-4 py-4 transition-colors hover:border-input hover:bg-primary/5 sm:grid-cols-[minmax(0,1.6fr)_minmax(140px,1fr)_minmax(80px,0.6fr)_auto_16px] sm:gap-5"
+          >
+            <div class="col-start-1 row-start-1 min-w-0">
+              <p class="break-words font-medium text-card-foreground">{order.name || "Untitled order"}</p>
+              <p class="mt-1 break-words text-meta text-muted-foreground">
+                {`${order.customerName || "Customer not added"} · ${order.itemCount} ${order.itemCount === 1 ? "recipe" : "recipes"}`}
+              </p>
+              <p class="mt-1 text-sm font-medium tabular-nums text-card-foreground">
+                <span class="sr-only">Order total: </span>
+                {formatDollars(order.totalCostCents)}
+              </p>
+            </div>
+            <div class="col-start-1 row-start-2 text-sm text-muted-foreground sm:col-start-2 sm:row-start-1">
+              <span class="font-medium text-foreground sm:hidden">Due </span>
+              {formatDueDate(order.dueDate) ?? "No due date"}
+              {order.dueTime && <span class="block text-xs sm:mt-1">{formatDueTime(order.dueTime)}</span>}
+            </div>
+            <div class="col-start-2 row-start-2 text-right text-sm text-muted-foreground sm:col-start-3 sm:row-start-1 sm:text-left">
+              <span class="sr-only sm:not-sr-only sm:mr-1">Fulfillment:</span>
+              {order.fulfillmentMethod === "DELIVERY" ? "Delivery" : "Pickup"}
+            </div>
+            <OrderStatusBadge
+              status={order.status}
+              className="col-start-2 row-start-1 justify-self-end sm:col-start-4 sm:row-start-1"
+            />
+            <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:col-start-5 sm:row-start-1 sm:block" aria-hidden="true" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  {totalPages > 1 && (
+    <nav aria-label="Orders pagination" class="flex items-center justify-between gap-4 text-sm">
+      {previous ? (
+        <a href={previous} rel="prev" class={linkClass}>
+          <ChevronLeft className="size-4" aria-hidden="true" /> Previous
+        </a>
+      ) : <span />}
+      <span class="text-muted-foreground tabular-nums">Page {query.page} of {totalPages}</span>
+      {next ? (
+        <a href={next} rel="next" class={linkClass}>
+          Next <ChevronRight className="size-4" aria-hidden="true" />
+        </a>
+      ) : <span />}
+    </nav>
+  )}
+</div>

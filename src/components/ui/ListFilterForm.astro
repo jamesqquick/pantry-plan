@@ -1,0 +1,43 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { ComponentProps } from "react";
+import DebouncedListSearch from "./DebouncedListSearch.astro";
+import { ListSearchField } from "./ListSearchField";
+import { buttonClasses } from "./button-styles";
+
+interface Props extends Omit<HTMLAttributes<"form">, "method" | "role"> {
+  searchField: Pick<ComponentProps<typeof ListSearchField>, "id" | "label" | "placeholder" | "search" | "maxLength">;
+}
+
+const { searchField, class: className, ...formAttributes } = Astro.props;
+---
+
+<form
+  {...formAttributes}
+  method="get"
+  role="search"
+  class:list={["grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)_auto] lg:items-end", className]}
+>
+  <div class="list-filter-search min-w-0">
+    <ListSearchField {...searchField} showSubmit={false} />
+  </div>
+  <div class="min-w-0">
+    <slot name="filters" />
+  </div>
+  <div class="contents lg:[&>*]:col-span-full">
+    <slot />
+  </div>
+  <button
+    type="submit"
+    class={buttonClasses({ variant: "secondary", className: "min-h-(--list-control-height) justify-self-end lg:col-start-3 lg:row-start-1" })}
+    data-list-search-submit
+  >Apply filters</button>
+</form>
+
+<DebouncedListSearch />
+
+<style>
+  .list-filter-search :global(.list-search-field) {
+    max-width: none;
+  }
+</style>

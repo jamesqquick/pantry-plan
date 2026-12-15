@@ -2,11 +2,13 @@ import { Search } from "lucide-react";
 import { Button } from "./Button";
 import "./ListSearchField.css";
 
-export function ListSearchField({ id, label, placeholder, search, submitName, submitValue }: {
+export function ListSearchField({ id, label, placeholder, search, maxLength, showSubmit = true, submitName, submitValue }: {
   id: string;
   label: string;
   placeholder: string;
   search: string;
+  maxLength?: number;
+  showSubmit?: boolean;
   submitName?: string;
   submitValue?: string;
 }) {
@@ -20,15 +22,18 @@ export function ListSearchField({ id, label, placeholder, search, submitName, su
           type="search"
           name="search"
           defaultValue={search}
+          maxLength={maxLength}
           placeholder={placeholder}
           aria-keyshortcuts="/"
           data-list-search
         />
         <kbd aria-hidden="true">/</kbd>
       </label>
-      <Button type="submit" name={submitName} value={submitValue} variant="secondary" data-list-search-submit>
-        Search
-      </Button>
+      {showSubmit && (
+        <Button type="submit" name={submitName} value={submitValue} variant="secondary" className="min-h-(--list-control-height)" data-list-search-submit>
+          Search
+        </Button>
+      )}
     </div>
   );
 }
