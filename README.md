@@ -301,7 +301,8 @@ discovery URLs, release packaging, reviewer fixtures, and publication steps.
 
 [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)
 creates or updates a native Worker Preview on pushes to non-production
-branches. Cloudflare posts the stable branch URL on the associated PR.
+branches. Cloudflare posts a link on the associated PR. If it links to a
+specific deployment, sign-in and registration redirect to the stable branch URL.
 If auto-delete is enabled for a Preview, deleting the Git branch also removes
 its Preview.
 
@@ -333,11 +334,10 @@ configured, and recipe search uses D1 title matching.
    | Build command | `CLOUDFLARE_VITE_FORCE_LOCAL=true pnpm build` |
    | Preview command | `origin="$(node scripts/preview-origin.mjs)" && pnpm exec wrangler preview --var "AUTH_URL:$origin"` |
 
-4. Open a test PR. Use the stable branch URL in the Cloudflare comment to
-   register and save a test recipe. Push another commit and verify that the
-   same URL serves the update. Auth and OAuth use the stable URL rather than
-   the URL for an individual deployment. Keep the normalized branch name
-   short enough to fit with `-pantry-plan` in a 63-character DNS label.
+4. Open a test PR. Follow the Cloudflare comment to sign in and save a test
+   recipe. Push another commit and verify that the same branch URL serves the
+   update. Keep the normalized branch name short enough to fit with
+   `-pantry-plan` in a 63-character DNS label.
 
 #### Testing a PR with D1 migrations
 
