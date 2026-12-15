@@ -1,0 +1,99 @@
+---
+import { Input } from "@/components/ui/Input";
+import ListFilterForm from "@/components/ui/ListFilterForm.astro";
+import { ORDER_STATUS_LABELS } from "@/db/schema/enums";
+import {
+  ORDER_DATE_FILTERS,
+  ORDER_SEARCH_MAX_LENGTH,
+  ORDER_SORTS,
+  type OrderListQuery,
+} from "@/features/orders/order-list";
+
+interface Props {
+  query: OrderListQuery;
+}
+
+const { query } = Astro.props;
+const filters = [
+  { name: "status", label: "Status", value: query.status, options: { "": "All statuses", ...ORDER_STATUS_LABELS } },
+  { name: "date", label: "Due date", value: query.date, options: { "": "Any due date", ...ORDER_DATE_FILTERS } },
+  { name: "fulfillment", label: "Fulfillment", value: query.fulfillment, options: { "": "All fulfillment", PICKUP: "Pickup", DELIVERY: "Delivery" } },
+  { name: "sort", label: "Sort by", value: query.sort, options: { "": query.search ? "Best match" : "Latest due (default)", ...ORDER_SORTS } },
+];
+---
+
+<ListFilterForm
+  id="order-list-filters"
+  action="/orders"
+  aria-label="Search and filter orders"
+  data-page={query.page}
+  searchField={{
+    id: "order-list-search",
+    label: "Search orders by order or customer name",
+    placeholder: "Search order or customer…",
+    search: query.search ?? "",
+    maxLength: ORDER_SEARCH_MAX_LENGTH,
+  }}
+>
+  <div slot="filters" class="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_1.4fr]">
+    {filters.map(({ name, label, value, options }) => (
+      <div class="grid min-w-0 gap-1">
+        <label for={`order-filter-${name}`} class="text-sm font-medium">{label}</label>
+        <select id={`order-filter-${name}`} name={name} class="select-control min-h-(--list-control-height) w-full min-w-0 bg-card px-3 text-body">
+          {Object.entries(options).map(([key, text]) => (
+            <option value={key} selected={key === (value ?? "")}>{text}</option>
+          ))}
+        </select>
+      </div>
+    ))}
+  </div>
+  <fieldset id="order-list-date-range" class="min-w-0">
+    <legend class="sr-only">Custom due date range</legend>
+    <div class="flex flex-wrap items-end gap-2">
+      <div class="grid min-w-0 gap-1">
+        <label for="order-filter-start" class="text-sm font-medium">Start date</label>
+        <Input id="order-filter-start" type="date" name="startDate" value={query.startDate} className="min-h-11" />
+      </div>
+      <div class="grid min-w-0 gap-1">
+        <label for="order-filter-end" class="text-sm font-medium">End date</label>
+        <Input id="order-filter-end" type="date" name="endDate" value={query.endDate} className="min-h-11" />
+      </div>
+    </div>
+  </fieldset>
+  <input type="hidden" name="tz" value={query.tz ?? ""} />
+</ListFilterForm>
+
+<style>
+  :global(#order-list-filters:not(:has(select[name="date"] option[value="custom"]:checked))) #order-list-date-range {
+    display: none;
+  }
+</style>
+
+<script>
+  document.addEventListener("change", (event) => {
+    const date = event.target;
+    if (!(date instanceof HTMLSelectElement) || date.name !== "date" || date.form?.id !== "order-list-filters") return;
+
+    const timezone = date.form.elements.namedItem("tz");
+    const range = date.form.querySelector<HTMLFieldSetElement>("#order-list-date-range");
+    if (timezone instanceof HTMLInputElement) {
+      timezone.value = date.value === "today" || date.value === "week"
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone
+        : "";
+    }
+    if (range) range.disabled = date.value !== "custom";
+  });
+
+  document.addEventListener("astro:page-load", () => {
+    const form = document.getElementById("order-list-filters");
+    if (!form) return;
+    const url = new URL(location.href);
+    const page = Number(form.dataset.page);
+    if (Number(url.searchParams.get("page")) > page) {
+      // Astro can follow a clamping redirect on Back without updating the URL.
+      if (page === 1) url.searchParams.delete("page");
+      else url.searchParams.set("page", String(page));
+      history.replaceState(history.state, "", url);
+    }
+  });
+</script>

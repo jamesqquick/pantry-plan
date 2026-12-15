@@ -47,7 +47,7 @@ function pageHref(next: number) {
       </div>
       <div class="min-w-0 space-y-1.5 sm:w-60">
         <label for="category" class="text-sm font-medium">Category</label>
-        <select id="category" name="category" class="min-h-11 w-full rounded-input border border-input bg-card px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <select id="category" name="category" class="select-control min-h-11 w-full bg-card px-3">
           <option value="">All categories</option>
           {MATERIAL_CATEGORIES.map((item) => <option value={item} selected={item === category}>{item}</option>)}
         </select>

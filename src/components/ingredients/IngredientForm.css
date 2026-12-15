@@ -43,19 +43,24 @@
   width: 100%;
   min-height: 3rem;
   height: auto;
-  padding: 0.7rem 0.75rem;
-  border: 1px solid var(--input);
-  border-radius: var(--radius);
-  background: var(--card);
+  padding-block: 0.7rem;
+  padding-inline-start: 0.75rem;
+  background-color: var(--card);
   color: var(--card-foreground);
   font-size: 1rem;
   line-height: 1.4;
 }
 
-.ingredient-form select { cursor: pointer; }
+.ingredient-form .ingredient-control:where(:not(.select-control)) {
+  padding-inline-end: 0.75rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+}
+
+.ingredient-form .ingredient-measure select { cursor: pointer; }
 .ingredient-form :is(input, select, textarea) { scroll-margin-block: 2rem 9rem; }
 .ingredient-form textarea { resize: vertical; }
-.ingredient-form :is(button, a, select):focus-visible {
+.ingredient-form :is(button, a, select:where(:not(.select-control))):focus-visible {
   outline: 2px solid var(--primary-on-card);
   outline-offset: 2px;
 }

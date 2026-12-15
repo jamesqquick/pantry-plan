@@ -30,7 +30,7 @@ export function FormSelect({ label, name, defaultValue, options }: FormSelectPro
         </Select>
       ) : (
         <select id={id} name={name} defaultValue={defaultValue}
-          className="min-h-11 w-full min-w-0 rounded-input border border-input bg-card px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          className="select-control min-h-11 w-full min-w-0 bg-card px-3 text-body">
           {options.map(({ value, label: optionLabel }) => (
             <option key={value} value={value}>{optionLabel}</option>
           ))}
