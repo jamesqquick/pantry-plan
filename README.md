@@ -305,6 +305,9 @@ branches. Cloudflare posts the stable branch URL on the associated PR.
 If auto-delete is enabled for a Preview, deleting the Git branch also removes
 its Preview.
 
+Branches created before this setup need the Preview configuration and
+`scripts/preview-origin.mjs` from `main` before their next Preview build.
+
 Previews are public. Use only synthetic recipes, photos, and test accounts with
 unique passwords. Previews share the non-production D1, KV, and R2 resources by
 default. Deleting a Preview does not delete data in those resources. Sign in
