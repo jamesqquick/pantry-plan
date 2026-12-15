@@ -395,24 +395,22 @@ configured, and recipe search uses D1 title matching.
 
 #### Testing a PR with D1 migrations
 
-The workflow does not apply remote migrations. For a PR that changes SQL
-migrations, create a dedicated test D1 database and update the database name
-and ID in both the Preview `DB` in `cloudflare.config.ts` and `PREVIEW_DB` in
-`wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` and
-`pnpm db:backfill-recipe-search preview` against that database before deploying.
-Remove those temporary binding changes before merging, and clean up the
-dedicated database separately after review. Run both commands for shared
-Preview D1 from updated `main` when the migration lands, and rerun the backfill
-once older Previews stop serving writes.
+The workflow does not apply remote migrations. Test migrations locally first.
+For a PR that changes the schema, use a dedicated test D1 database. Temporarily
+point the Preview `DB` in `cloudflare.config.ts` and `PREVIEW_DB` in
+`wrangler.preview-migrations.jsonc` at that database, then run
+`pnpm db:migrate:preview` and `pnpm db:backfill-recipe-search preview` before
+deploying. Remove the temporary binding changes before merging and clean up
+the dedicated database separately after review. After merge, apply migrations
+from updated `main` to shared Preview D1 and run any required backfills.
 
 #### Updating Preview test data
 
-Record any needed test data in the PR description. For a PR with a dedicated
-Preview database, add the test records there first. After merge, add only the
-synthetic records needed to verify the feature to shared Preview D1, under the
-appropriate Preview test account. Keep related records together and verify
-them in the Preview app. Preserve existing test accounts and data used by
-other branches.
+Record needed test data in the PR description. If the PR uses a dedicated
+Preview database, add test records there first. After merge, add only the
+synthetic records needed to verify the feature to shared Preview D1 under the
+appropriate Preview test account, and preserve existing data used by other
+branches.
 
 For a manual Preview, pass its stable origin, for example:
 
