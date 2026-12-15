@@ -4,7 +4,7 @@ import { and, asc, count, eq, isNull, like, or } from "drizzle-orm";
 import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
-import IngredientList, { type IngredientListProps } from "@/components/ingredients/IngredientList";
+import IngredientList from "@/components/ingredients/IngredientList.astro";
 import { createDb, ingredient, ingredientCategory } from "@/db";
 
 export const prerender = false;
@@ -13,13 +13,14 @@ const user = Astro.locals.user!;
 const db = createDb(env.DB);
 
 // Parse URL search params for filtering/pagination.
-const url = new URL(Astro.request.url);
-const search = url.searchParams.get("search")?.trim() ?? "";
-const category = url.searchParams.get("category")?.trim() ?? "";
-const source = url.searchParams.get("source")?.trim() || "all"; // "all" | "global" | "mine"
-const page = Math.max(1, parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
-const limit = Math.min(100, Math.max(10, parseInt(url.searchParams.get("limit") ?? "25", 10) || 25));
-const offset = (page - 1) * limit;
+const { searchParams } = Astro.url;
+const search = searchParams.get("search")?.trim() ?? "";
+const category = searchParams.get("category")?.trim() ?? "";
+const requestedSource = searchParams.get("source")?.trim();
+const source = requestedSource === "global" || requestedSource === "mine" ? requestedSource : "all";
+const page = Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, parseInt(searchParams.get("page") ?? "1", 10) || 1));
+const limit = Math.min(100, Math.max(10, parseInt(searchParams.get("limit") ?? "25", 10) || 25));
+const offset = Math.min(Number.MAX_SAFE_INTEGER, (page - 1) * limit);
 
 // Build WHERE conditions.
 // Base: global rows + user's own rows (unless filtering by source).
@@ -55,7 +56,7 @@ const [ingredients, [{ total }], categories] = await Promise.all([
     })
     .from(ingredient)
     .where(where)
-    .orderBy(asc(ingredient.name))
+    .orderBy(asc(ingredient.name), asc(ingredient.id))
     .limit(limit)
     .offset(offset),
   db
@@ -68,7 +69,7 @@ const [ingredients, [{ total }], categories] = await Promise.all([
     .orderBy(asc(ingredientCategory.name)),
 ]);
 
-const results: IngredientListProps = {
+const results = {
   ingredients,
   search,
   category,
@@ -116,6 +117,6 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
       </a>
     </PageHeader>
 
-    <IngredientList client:load {...results} />
+    <IngredientList {...results} />
   </div>
 </AppLayout>
