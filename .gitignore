@@ -9,6 +9,7 @@ dist/
 
 # Cloudflare Workers generated types
 worker-configuration.d.ts
+.cloudflare/
 
 # Wrangler local state
 .wrangler/

@@ -191,7 +191,7 @@ Quick Pantry is an Astro application deployed to Cloudflare Workers.
 
 ### Prerequisites
 
-- Node.js `>=22.12.0`
+- Node.js `22.23.4+`, `24.22.0+`, or `26.12.0+` within those major versions
 - pnpm `10.11.1`
 
 ### Local development
@@ -351,7 +351,7 @@ configured, and recipe search uses D1 title matching.
 
 #### One-time setup
 
-1. Confirm that the Preview D1, KV, and R2 resources in `wrangler.jsonc` exist
+1. Confirm that the Preview D1, KV, and R2 resources in `cloudflare.config.ts` exist
    and contain test data only. Apply the base branch's migrations to the
    shared Preview D1 database with `pnpm db:migrate:preview`, then run
    `pnpm db:backfill-recipe-search preview`.
@@ -361,13 +361,17 @@ configured, and recipe search uses D1 title matching.
 3. Once the repo changes are on GitHub, open **Settings → Build** for
    `pantry-plan`. If it still uses legacy branch previews, switch it to
    [Worker Previews](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/#existing-workers-connected-to-builds).
-   Enable Preview Builds. Use these commands in the Preview build settings
-   and leave the production commands as they are:
+   Enable Preview Builds. Both deploy scripts run the Astro build and pass
+   its output to `cf` with `--prebuilt`. Leave the separate build commands
+   blank.
 
    | Setting | Command |
    | --- | --- |
-   | Build command | `CLOUDFLARE_VITE_FORCE_LOCAL=true pnpm build` |
-   | Preview command | `origin="$(node scripts/preview-origin.mjs)" && pnpm exec wrangler preview --var "AUTH_URL:$origin"` |
+   | Production deploy command | `pnpm run deploy` |
+   | Preview command | `pnpm run deploy:preview` |
+
+   The Preview script derives `PREVIEW_AUTH_URL` from `WORKERS_CI_BRANCH`
+   before Astro builds. Set `PREVIEW_AUTH_URL` explicitly for manual deploys.
 
 4. Open a test PR. Follow the Cloudflare comment to sign in and save a test
    recipe. Push another commit and verify that the same branch URL serves the
@@ -378,7 +382,7 @@ configured, and recipe search uses D1 title matching.
 
 The workflow does not apply remote migrations. For a PR that changes SQL
 migrations, create a dedicated test D1 database and update the database name
-and ID in both `previews.d1_databases` in `wrangler.jsonc` and `PREVIEW_DB` in
+and ID in both the Preview `DB` in `cloudflare.config.ts` and `PREVIEW_DB` in
 `wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` and
 `pnpm db:backfill-recipe-search preview` against that database before deploying.
 Remove those temporary binding changes before merging, and clean up the
@@ -398,7 +402,7 @@ other branches.
 For a manual Preview, pass its stable origin, for example:
 
 ```bash
-pnpm deploy:preview --name my-test --var AUTH_URL:https://my-test-pantry-plan.jamesqquick.workers.dev
+PREVIEW_AUTH_URL=https://my-test-pantry-plan.jamesqquick.workers.dev pnpm deploy:preview --preview-name my-test
 ```
 
 For manual deploys, configure a Preview-only `AUTH_SECRET` in the Previews Base

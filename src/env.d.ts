@@ -1,9 +1,7 @@
 /// <reference types="astro/client" />
-/// <reference path="../worker-configuration.d.ts" />
 
 /**
- * Cloudflare env additions that wrangler types doesn't pick up automatically:
- * secrets set via `wrangler secret put` and locally via .dev.vars.
+ * Runtime secrets configured in Cloudflare and locally via .dev.vars.
  */
 declare namespace Cloudflare {
   interface Env {

@@ -4,15 +4,15 @@
   "version": "0.0.1",
   "packageManager": "pnpm@10.11.1",
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^22.23.4 || ^24.22.0 || ^26.12.0"
   },
   "scripts": {
     "dev": "astro dev --port 4321",
     "build": "astro build",
-    "preview": "wrangler dev",
-    "deploy": "astro build && wrangler deploy",
-    "deploy:preview": "astro build && wrangler preview",
-    "cf-typegen": "wrangler types",
+    "preview": "CLOUDFLARE_VITE_FORCE_LOCAL=true astro dev --port 4321",
+    "deploy": "CLOUDFLARE_VITE_FORCE_LOCAL=true astro build && cf deploy --prebuilt",
+    "deploy:preview": "PREVIEW_AUTH_URL=\"${PREVIEW_AUTH_URL:-$(node scripts/preview-origin.mjs)}\" && export PREVIEW_AUTH_URL && CLOUDFLARE_PREVIEW_BUILD=true CLOUDFLARE_VITE_FORCE_LOCAL=true astro build && cf previews deploy --prebuilt",
+    "cf-typegen": "cf workers types",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply pantry-plan --local",
     "db:migrate:remote": "wrangler d1 migrations apply pantry-plan --remote",
@@ -24,7 +24,7 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.3.3",
+    "@astrojs/cloudflare": "^15.0.0",
     "@astrojs/react": "^7.0.0",
     "@better-auth/oauth-provider": "1.7.7",
     "@dnd-kit/dom": "0.5.1",
@@ -43,7 +43,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "agents": "^0.21.0",
-    "astro": "^7.3.5",
+    "astro": "^7.5.2",
     "better-auth": "1.7.7",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -65,13 +65,16 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.8",
+    "@cloudflare/vite-plugin": "^2.0.3",
     "@cloudflare/workers-types": "^5.20261001.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.6",
     "@types/node": "^25.6.0",
+    "cf": "^1.1.0",
     "drizzle-kit": "^0.31.10",
     "jsdom": "^28.1.0",
     "typescript": "^5.9.3",
+    "vite": "^8.4.4",
     "vitest": "^4.1.4",
     "wrangler": "^4.147.0"
   }
