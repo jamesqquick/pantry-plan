@@ -1,0 +1,34 @@
+import { Search } from "lucide-react";
+import { Button } from "./Button";
+import "./ListSearchField.css";
+
+export function ListSearchField({ id, label, placeholder, search, submitName, submitValue }: {
+  id: string;
+  label: string;
+  placeholder: string;
+  search: string;
+  submitName?: string;
+  submitValue?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="list-search-field">
+        <span className="sr-only">{label}</span>
+        <Search aria-hidden="true" />
+        <input
+          id={id}
+          type="search"
+          name="search"
+          defaultValue={search}
+          placeholder={placeholder}
+          aria-keyshortcuts="/"
+          data-list-search
+        />
+        <kbd aria-hidden="true">/</kbd>
+      </label>
+      <Button type="submit" name={submitName} value={submitValue} variant="secondary" data-list-search-submit>
+        Search
+      </Button>
+    </div>
+  );
+}

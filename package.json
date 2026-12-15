@@ -17,6 +17,7 @@
     "db:migrate:local": "wrangler d1 migrations apply pantry-plan --local",
     "db:migrate:remote": "wrangler d1 migrations apply pantry-plan --remote",
     "db:migrate:preview": "wrangler d1 migrations apply PREVIEW_DB --remote --config wrangler.preview-migrations.jsonc",
+    "db:backfill-recipe-search": "node --experimental-strip-types scripts/backfill-recipe-search.ts",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "test:watch": "vitest",

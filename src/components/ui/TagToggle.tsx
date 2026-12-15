@@ -5,7 +5,9 @@ export type TagToggleSize = "sm" | "default";
 
 export interface TagToggleProps {
   selected: boolean;
-  onClick: () => void;
+  onClick?: () => void;
+  name?: string;
+  value?: string;
   children: ReactNode;
   /** Optional count shown after the label (e.g. recipes with this tag). */
   count?: number;
@@ -26,6 +28,8 @@ const sizes = {
 export function TagToggle({
   selected,
   onClick,
+  name,
+  value,
   children,
   count,
   size = "sm",
@@ -34,7 +38,9 @@ export function TagToggle({
 }: TagToggleProps) {
   return (
     <button
-      type="button"
+      type={name ? "submit" : "button"}
+      name={name}
+      value={value}
       onClick={onClick}
       disabled={disabled}
       aria-pressed={selected}

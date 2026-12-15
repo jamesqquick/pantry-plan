@@ -1,6 +1,7 @@
 import { createId } from "@paralleldrive/cuid2";
 import type { Db } from "@/db";
 import { recipe, recipeInstruction } from "@/db";
+import { recipeTitleKey } from "@/lib/search/recipe-title-key";
 import type { CreateRecipeToolInput } from "@/features/mcp/mcp.schemas";
 import { chunkRows } from "@/db/chunked-insert";
 import { validateIngredientMeasurements } from "@/features/recipes/ingredient-measurements";
@@ -33,6 +34,7 @@ export async function createMcpRecipe(
       id: recipeId,
       userId,
       title: input.title,
+      titleSearchKey: recipeTitleKey(input.title),
       sourceUrl: input.sourceUrl || null,
       imageUrl: photo ? recipePhotoUrl(recipeId) : input.imageUrl || null,
       imageStorageKey: photo ? recipePhotoKey(recipeId) : null,

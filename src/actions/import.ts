@@ -22,6 +22,7 @@ import {
   ingredientAlias,
 } from "@/db";
 import { chunkRows } from "@/db/chunked-insert";
+import { recipeTitleKey } from "@/lib/search/recipe-title-key";
 import { normalizeIngredientName } from "@/lib/ingredients/normalize";
 import {
   parseIngredientLineStructured,
@@ -228,6 +229,7 @@ export const recipeImport = {
           id: recipeId,
           userId: user.id,
           title: recipeData.title,
+          titleSearchKey: recipeTitleKey(recipeData.title),
           sourceUrl: recipeData.sourceUrl || null,
           imageUrl: recipeData.imageUrl || null,
           servings: recipeData.servings ?? null,
