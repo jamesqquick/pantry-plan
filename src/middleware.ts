@@ -53,6 +53,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (context.isPrerendered) return next();
 
   const { pathname } = context.url;
+  const isRead = context.request.method === "GET" || context.request.method === "HEAD";
+  // Workers Builds can link to an immutable deployment, but auth uses the branch origin.
+  if (isRead && AUTH_ONLY_PATHS.has(pathname) &&
+    /^[a-f0-9]{8}-pantry-plan\.jamesqquick\.workers\.dev$/.test(context.url.hostname) &&
+    /^https:\/\/[a-z0-9-]+-pantry-plan\.jamesqquick\.workers\.dev$/.test(env.AUTH_URL) &&
+    context.url.origin !== env.AUTH_URL
+  ) {
+    return context.redirect(`${env.AUTH_URL}${pathname}${context.url.search}`);
+  }
+
   if (!MEAL_PLANNING_ENABLED && (
     pathname === "/meal-plan" || pathname.startsWith("/meal-plan/") ||
     context.routePattern === "/meal-plan" || context.routePattern === "/meal-plan/[weekStart]"
@@ -61,7 +71,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   // MCP and OAuth discovery authenticate independently of browser sessions.
   if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) return next();
-  const isRead = context.request.method === "GET" || context.request.method === "HEAD";
   const isSharedRecipePage = isRead && context.routePattern === "/r/[slug]";
   const isSharedRecipePhoto = isRead && context.routePattern === "/r/[slug]/photo";
   const isSharedRecipeRead = isSharedRecipePage || isSharedRecipePhoto;

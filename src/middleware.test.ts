@@ -101,6 +101,24 @@ async function signUp() {
 }
 
 describe("browser session middleware", () => {
+  it.each(["/login", "/register"])("redirects %s from a Preview deployment URL to its branch URL", async (path) => {
+    const stableOrigin = "https://feat-worker-previews-pantry-plan.jamesqquick.workers.dev";
+    runtime.env.AUTH_URL = stableOrigin;
+    const query = "?next=%2Frecipes";
+    const { context, next } = request(`https://0123abcd-pantry-plan.jamesqquick.workers.dev${path}${query}`);
+
+    const response = await onRequest(context, next);
+
+    expect(response?.headers.get("Location")).toBe(`${stableOrigin}${path}${query}`);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("leaves the login page on a production Version URL", async () => {
+    const { context, next, rendered } = request("https://0123abcd-pantry-plan.jamesqquick.workers.dev/login");
+
+    expect(await onRequest(context, next)).toBe(rendered);
+  });
+
   it.each(["/expenses", "/expenses/", "/expenses/new", "/expenses/purchase", "/expenses/purchase/edit"])(
     "blocks %s before rendering for a verified account without the flag",
     async (path) => {

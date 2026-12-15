@@ -108,6 +108,7 @@ function buildOptions(db: Db, env: AuthEnv, waitUntil?: WaitUntil) {
       revokeSessionsOnPasswordReset: true,
       password: { hash: hashPassword, verify: verifyPassword },
       sendResetPassword: async ({ user, url }) => {
+        if (!env.EMAIL) return;
         const send = sendPasswordResetEmail(env.EMAIL, user.email, url).catch((error) => {
           console.error("Password reset email failed", error);
         });

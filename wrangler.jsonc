@@ -27,9 +27,7 @@
     }
   },
   "previews": {
-    "vars": {
-      "AUTH_URL": "https://feat-chatgpt-plugin-pantry-plan.jamesqquick.workers.dev"
-    },
+    // Set AUTH_URL to the individual Preview's stable origin at deploy time.
     "d1_databases": [
       {
         "binding": "DB",
@@ -53,12 +51,6 @@
       {
         "binding": "RECIPE_PHOTOS",
         "bucket_name": "quickpantry-recipe-photos-preview"
-      }
-    ],
-    "send_email": [
-      {
-        "name": "EMAIL",
-        "allowed_sender_addresses": ["noreply@quickpantry.app"]
       }
     ],
     "ratelimits": [

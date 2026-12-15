@@ -219,10 +219,10 @@ pnpm build
 pnpm exec wrangler dev --local --port 4321
 ```
 
-Use the local app origin in `AUTH_URL`. For a Worker Preview, use a dedicated
-Flagship app as `previews.flagship`'s `FLAGS` binding and set `previews.vars.AUTH_URL`
-to that Preview's origin. Apply the recipe visibility migration to the Preview
-database before enabling `public-recipe-sharing` in the Preview Flagship app.
+Use the local app origin in `AUTH_URL`. To test recipe sharing on a Worker
+Preview, bind `FLAGS` to a dedicated Flagship app under `previews.flagship`.
+Apply the recipe visibility migration to the Preview database before enabling
+`public-recipe-sharing` in that app.
 
 Production email uses the `EMAIL` Cloudflare Email Sending binding and the
 onboarded `quickpantry.app` domain. Local development keeps using the remote
@@ -299,43 +299,74 @@ discovery URLs, release packaging, reviewer fixtures, and publication steps.
 
 ### Worker Previews
 
-The `previews` block in `wrangler.jsonc` configures the `feat/chatgpt-plugin`
-branch with its own D1 database, KV sessions, and OAuth origin:
+[Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)
+creates or updates a native Worker Preview on pushes to non-production
+branches. Cloudflare posts a link on the associated PR. If it links to a
+specific deployment, sign-in and registration redirect to the stable branch URL.
+If auto-delete is enabled for a Preview, deleting the Git branch also removes
+its Preview.
 
-```text
-https://feat-chatgpt-plugin-pantry-plan.jamesqquick.workers.dev
-```
+Branches created before this setup need the Preview configuration and
+`scripts/preview-origin.mjs` from `main` before their next Preview build.
 
-Set a separate `AUTH_SECRET` in the Preview base configuration before creating
-the first Preview. Enter a newly generated secret at the prompt:
+Previews are public. Use only synthetic recipes, photos, and test accounts with
+unique passwords. Previews share the non-production D1, KV, and R2 resources by
+default. Deleting a Preview does not delete data in those resources. Sign in
+with email and password. Google sign-in and password-reset email aren't
+configured, and recipe search uses D1 title matching.
+
+#### One-time setup
+
+1. Confirm that the Preview D1, KV, and R2 resources in `wrangler.jsonc` exist
+   and contain test data only. Apply the base branch's migrations to the
+   shared Preview D1 database with `pnpm db:migrate:preview`.
+2. In `pantry-plan`'s **Previews Base** runtime settings, set a Preview-only
+   `AUTH_SECRET`. Check that Previews Base has no production bindings or
+   credentials. Existing Previews may need the secret set individually.
+3. Once the repo changes are on GitHub, open **Settings → Build** for
+   `pantry-plan`. If it still uses legacy branch previews, switch it to
+   [Worker Previews](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/#existing-workers-connected-to-builds).
+   Enable Preview Builds. Use these commands in the Preview build settings
+   and leave the production commands as they are:
+
+   | Setting | Command |
+   | --- | --- |
+   | Build command | `CLOUDFLARE_VITE_FORCE_LOCAL=true pnpm build` |
+   | Preview command | `origin="$(node scripts/preview-origin.mjs)" && pnpm exec wrangler preview --var "AUTH_URL:$origin"` |
+
+4. Open a test PR. Follow the Cloudflare comment to sign in and save a test
+   recipe. Push another commit and verify that the same branch URL serves the
+   update. Keep the normalized branch name short enough to fit with
+   `-pantry-plan` in a 63-character DNS label.
+
+#### Testing a PR with D1 migrations
+
+The workflow does not apply remote migrations. For a PR that changes SQL
+migrations, create a dedicated test D1 database and update the database name
+and ID in both `previews.d1_databases` in `wrangler.jsonc` and `PREVIEW_DB` in
+`wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` against that
+database before deploying. Remove those temporary binding changes before
+merging, and clean up the dedicated database separately after review. Update
+the shared Preview schema by running `pnpm db:migrate:preview` from updated
+`main` when the migration lands.
+
+#### Updating Preview test data
+
+Record any needed test data in the PR description. For a PR with a dedicated
+Preview database, add the test records there first. After merge, add only the
+synthetic records needed to verify the feature to shared Preview D1, under the
+appropriate Preview test account. Keep related records together and verify
+them in the Preview app. Preserve existing test accounts and data used by
+other branches.
+
+For a manual Preview, pass its stable origin, for example:
 
 ```bash
-export CLOUDFLARE_ACCOUNT_ID=4426cbeacb457b1ca1b865d6c36ced0d
-pnpm exec wrangler preview base-config secret put AUTH_SECRET
+pnpm deploy:preview --name my-test --var AUTH_URL:https://my-test-pantry-plan.jamesqquick.workers.dev
 ```
 
-From this branch, apply migrations to the Preview database and deploy:
-
-```bash
-pnpm db:migrate:preview
-pnpm deploy:preview
-```
-
-`wrangler.preview-migrations.jsonc` targets the same database as
-`previews.d1_databases`. Keep their database IDs aligned. For another branch,
-update `previews.vars.AUTH_URL` to its stable Preview origin and configure the
-database that branch should use before deploying it.
-
-Use email/password sign-in with a new Preview account. An administrator in the
-Preview database must register ChatGPT's exact callback through **Profile →
-ChatGPT publisher setup**. Connect ChatGPT to the Preview origin with `/mcp`
-appended, using client ID `quick-pantry-chatgpt` and no client secret. Recipe
-search uses D1 title matching in this Preview.
-
-For automatic branch updates, commit and push the Preview configuration before
-switching Workers Builds to Worker Previews. Its Preview deploy command must
-invoke `pnpm exec wrangler preview`; keep the existing build command. Cloudflare
-documents this as a one-way switch from the legacy version-preview workflow.
+For manual deploys, configure a Preview-only `AUTH_SECRET` in the Previews Base
+configuration first or supply a protected `--secrets-file` with that secret.
 
 ### Recipe search (Cloudflare AI Search)
 
