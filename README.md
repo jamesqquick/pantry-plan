@@ -344,8 +344,8 @@ Branches created before this setup need the Preview configuration and
 `scripts/preview-origin.mjs` from `main` before their next Preview build.
 
 Previews are public. Use only synthetic recipes, photos, and test accounts with
-unique passwords. Previews share the non-production D1, KV, and R2 resources by
-default. Deleting a Preview does not delete data in those resources. Sign in
+unique passwords. Previews share non-production KV and R2. The Preview deploy
+command determines whether D1 is shared or isolated by branch. Sign in
 with email and password. Google sign-in and password-reset email aren't
 configured, and recipe search uses D1 title matching.
 
@@ -378,9 +378,52 @@ configured, and recipe search uses D1 title matching.
    update. Keep the normalized branch name short enough to fit with
    `-pantry-plan` in a 63-character DNS label.
 
-#### Testing a PR with D1 migrations
+#### Isolating D1 by branch
 
-The workflow does not apply remote migrations. For a PR that changes SQL
+With `pnpm run deploy:preview:ci` as the Cloudflare Workers Builds **Preview
+command**, Workers Builds uses `WORKERS_CI_BRANCH` to find or create a database
+named `pantry-plan-prv-<branch-prefix>-<hash>`. It applies the checked-out
+branch's SQL migrations and passes the same D1 UUID to the Astro build. The
+Preview URL and database stay the same across pushes. A provisioning or
+migration failure stops the build before it deploys. New databases start
+without test accounts or recipes.
+
+To pilot the command:
+
+1. Set a secret named `PREVIEW_D1_API_TOKEN` in the Workers Builds Preview
+   environment. Use an account-scoped D1 Write token. The existing Workers
+   Builds token still deploys the Worker. Only enable the command for branches
+   trusted to use account-level credentials.
+2. Set the Preview command on two existing pilot Previews to
+   `pnpm run deploy:preview:ci`. Existing Previews have their own build
+   settings, so set the secret on each pilot Preview too. Keep the Preview
+   Base and production commands as they are during the pilot.
+3. Sign in and create a synthetic recipe in one Preview. Verify the other
+   Preview uses a different D1 UUID. Push an update and check that the first
+   Preview keeps its UUID, URL, and recipe. Check that a failed migration
+   prevents deployment.
+4. Set the GitHub Actions secret `PREVIEW_CLEANUP_API_TOKEN` before merging the
+   cleanup workflow. Use a [user-owned Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/#create-an-api-token)
+   scoped to this account, with D1 Edit, Workers Scripts Edit, and access to
+   read Workers Builds Configuration. Once the workflow is on `main`, delete
+   a pilot branch after its build stops and verify that only its Preview and
+   D1 database disappear.
+
+The **Clean up branch Preview D1** workflow runs when a branch is deleted and
+uses code from the default branch. It checks that the branch is gone and
+refuses to delete D1 while a remaining Preview has an active build. If
+Cloudflare already removed the Preview, cleanup can remove the orphaned D1
+database. Rerun a failed cleanup after its build finishes, or use **Run
+workflow** on the default branch with the deleted branch name. Closing a PR
+without deleting its branch keeps its Preview data.
+
+After the pilot, set the new command and secret in Preview Base for new
+trusted branches. Update existing Previews individually once their branches
+have the script. Existing data in shared Preview D1 stays there.
+
+#### Testing a PR with D1 migrations on the shared Preview route
+
+The shared Preview command does not apply remote migrations. For a PR that changes SQL
 migrations, create a dedicated test D1 database and update the database name
 and ID in both the Preview `DB` in `cloudflare.config.ts` and `PREVIEW_DB` in
 `wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` and

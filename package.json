@@ -12,6 +12,7 @@
     "preview": "CLOUDFLARE_VITE_FORCE_LOCAL=true astro dev --port 4321",
     "deploy": "CLOUDFLARE_VITE_FORCE_LOCAL=true astro build && cf deploy --prebuilt",
     "deploy:preview": "PREVIEW_AUTH_URL=\"${PREVIEW_AUTH_URL:-$(node scripts/preview-origin.mjs)}\" && export PREVIEW_AUTH_URL && CLOUDFLARE_PREVIEW_BUILD=true CLOUDFLARE_VITE_FORCE_LOCAL=true astro build && cf previews deploy --prebuilt",
+    "deploy:preview:ci": "node scripts/preview-d1.mjs deploy",
     "cf-typegen": "cf workers types",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply pantry-plan --local",
