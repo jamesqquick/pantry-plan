@@ -10,6 +10,9 @@ export default defineConfig({
   // Preserve Astro 6's whitespace handling between inline elements.
   compressHTML: true,
   adapter: cloudflare({
+    remoteBindings: process.env.CLOUDFLARE_VITE_FORCE_LOCAL !== "true",
+    // Keep using the local D1 data created by the Wrangler migration script.
+    persistState: { path: ".wrangler/state" },
     // Auto-configures Workers KV for Astro sessions
     // Default sessionKVBindingName is 'SESSION'
   }),
