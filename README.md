@@ -261,9 +261,8 @@ In the Cloudflare Flagship app bound as `FLAGS`, create a boolean flag named
 `expense-tracking`. Keep the default `false`. Add a targeting rule that returns
 `true` when `email` is `in` the list of lowercase tester addresses. For Worker
 Previews, configure `previews.flagship` with a dedicated app bound as `FLAGS`
-and apply the expense migrations to the preview database. If a preview database
-already has the earlier expense migrations, use a fresh preview database or
-reconcile its migration history before applying the renumbered migrations.
+and apply the expense migrations to the shared Preview D1. Reconcile any
+earlier migration history before applying the renumbered migration.
 
 Signed-in accounts can access Expenses when the flag allows their account email,
 including password accounts with unverified addresses. Check that an allowlisted
