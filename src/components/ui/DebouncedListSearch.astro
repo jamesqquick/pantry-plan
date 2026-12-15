@@ -4,7 +4,14 @@
   const selector = "input[data-list-search]";
   const liveSearch = Symbol("list-search");
   let timer: number | undefined;
-  let draft: { id: string; value: string; start: number | null; end: number | null } | undefined;
+  let draft: {
+    id: string;
+    value: string;
+    start: number | null;
+    end: number | null;
+    focusedId?: string;
+    fields: [string, FormDataEntryValue][];
+  } | undefined;
 
   function isSearch(element: EventTarget | null): element is HTMLInputElement {
     return element instanceof HTMLInputElement && element.matches(selector);
@@ -50,22 +57,39 @@
     if (event.info !== liveSearch) window.clearTimeout(timer);
   });
   document.addEventListener("astro:before-swap", (event) => {
-    const input = document.activeElement;
-    draft = event.info === liveSearch && isSearch(input)
-      ? { id: input.id, value: input.value, start: input.selectionStart, end: input.selectionEnd }
-      : undefined;
+    draft = undefined;
+    if (event.info !== liveSearch) return;
+    const input = document.querySelector<HTMLInputElement>(selector);
+    if (!input?.form) return;
+    const focused = document.activeElement;
+    draft = {
+      id: input.id,
+      value: input.value,
+      start: input.selectionStart,
+      end: input.selectionEnd,
+      focusedId: input.form.contains(focused) ? focused?.id : undefined,
+      fields: [...new FormData(input.form)].filter(([name, value]) =>
+        name !== input.name && value !== (event.to.searchParams.get(name) ?? "")
+      ),
+    };
   });
   document.addEventListener("astro:after-swap", () => {
     if (!draft) return;
-    const { id, value, start, end } = draft;
+    const { id, value, start, end, focusedId, fields } = draft;
     draft = undefined;
     const input = document.getElementById(id);
-    if (!isSearch(input)) return;
+    if (!isSearch(input) || !input.form) return;
     const responseSearch = input.value;
     // Keep any typing that happened before the in-flight response arrived.
     input.value = value;
-    input.focus({ preventScroll: true });
-    if (start !== null && end !== null) input.setSelectionRange(start, end);
+    for (const [name, value] of fields) {
+      const field = input.form.elements.namedItem(name);
+      if (typeof value === "string" && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+        field.value = value;
+      }
+    }
+    if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
+    if (focusedId === id && start !== null && end !== null) input.setSelectionRange(start, end);
     if (value.trim() !== responseSearch) queueSearch(id);
   });
 
