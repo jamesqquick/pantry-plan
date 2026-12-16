@@ -247,7 +247,7 @@ pnpm exec wrangler dev --local --port 4321
 ```
 
 Use the local app origin in `AUTH_URL`. To test recipe sharing on a Worker
-Preview, bind `FLAGS` to a dedicated Flagship app under `previews.flagship`.
+Preview, bind `FLAGS` to the same Flagship app under `previews.flagship`.
 Apply the recipe visibility migration to the Preview database before enabling
 `public-recipe-sharing` in that app.
 
@@ -260,16 +260,32 @@ Email Sending binding from `wrangler.jsonc`.
 In the Cloudflare Flagship app bound as `FLAGS`, create a boolean flag named
 `expense-tracking`. Keep the default `false`. Add a targeting rule that returns
 `true` when `email` is `in` the list of lowercase tester addresses. For Worker
-Previews, configure `previews.flagship` with a dedicated app bound as `FLAGS`
-and apply the expense migrations to the preview database. If a preview database
-already has the earlier expense migrations, use a fresh preview database or
-reconcile its migration history before applying the renumbered migrations.
+Previews, `previews.flagship` uses the same app as the top-level `FLAGS`
+binding, so flags and targeting rules are shared with production. Apply the
+expense migrations to the shared Preview D1 and reconcile any earlier
+migration history before applying the renumbered migration.
 
 Signed-in accounts can access Expenses when the flag allows their account email,
 including password accounts with unverified addresses. Check that an allowlisted
 account can open Expenses and that a second account can't open it from navigation
 or a direct link. Disabling the flag with its default set to `false` hides
 Expenses and blocks its actions without deleting saved expenses.
+
+#### Private receipts and CSV downloads
+
+Receipt uploads use the dedicated `EXPENSE_RECEIPTS` R2 binding:
+`quickpantry-expense-receipts` in production and
+`quickpantry-expense-receipts-preview` for Worker Previews. Create both buckets
+separately before deploying, and keep them private: do not enable `r2.dev` access
+or attach a public custom domain. The hourly `0 * * * *` scheduled handler
+retries queued object deletion and removes unattached objects older than 24 hours.
+Deleting a receipt, expense, or account removes its D1 attachment first, so the
+owner-only download route stops serving it while storage cleanup retries.
+
+The Expenses page's CSV download uses the current filters and sort order and
+exports one row per confirmed purchase. It includes saved business-marked lines
+and their stored allocations, but excludes drafts and personal-marked lines.
+Downloads over 10,000 purchases require narrower filters.
 
 ### Recipe display photos
 
@@ -379,24 +395,22 @@ configured, and recipe search uses D1 title matching.
 
 #### Testing a PR with D1 migrations
 
-The workflow does not apply remote migrations. For a PR that changes SQL
-migrations, create a dedicated test D1 database and update the database name
-and ID in both the Preview `DB` in `cloudflare.config.ts` and `PREVIEW_DB` in
-`wrangler.preview-migrations.jsonc`. Run `pnpm db:migrate:preview` and
-`pnpm db:backfill-recipe-search preview` against that database before deploying.
-Remove those temporary binding changes before merging, and clean up the
-dedicated database separately after review. Run both commands for shared
-Preview D1 from updated `main` when the migration lands, and rerun the backfill
-once older Previews stop serving writes.
+The workflow does not apply remote migrations. Test migrations locally first.
+For a PR that changes the schema, use a dedicated test D1 database. Temporarily
+point the Preview `DB` in `cloudflare.config.ts` and `PREVIEW_DB` in
+`wrangler.preview-migrations.jsonc` at that database, then run
+`pnpm db:migrate:preview` and `pnpm db:backfill-recipe-search preview` before
+deploying. Remove the temporary binding changes before merging and clean up
+the dedicated database separately after review. After merge, apply migrations
+from updated `main` to shared Preview D1 and run any required backfills.
 
 #### Updating Preview test data
 
-Record any needed test data in the PR description. For a PR with a dedicated
-Preview database, add the test records there first. After merge, add only the
-synthetic records needed to verify the feature to shared Preview D1, under the
-appropriate Preview test account. Keep related records together and verify
-them in the Preview app. Preserve existing test accounts and data used by
-other branches.
+Record needed test data in the PR description. If the PR uses a dedicated
+Preview database, add test records there first. After merge, add only the
+synthetic records needed to verify the feature to shared Preview D1 under the
+appropriate Preview test account, and preserve existing data used by other
+branches.
 
 For a manual Preview, pass its stable origin, for example:
 
