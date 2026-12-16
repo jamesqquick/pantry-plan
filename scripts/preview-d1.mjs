@@ -62,17 +62,16 @@ function findPreview() {
 }
 
 function deploy(name) {
-  const token = process.env.PREVIEW_D1_API_TOKEN;
+  const { PREVIEW_D1_API_TOKEN: token, SEED_TEST_PASSWORD: seedPassword, ...buildEnv } = process.env;
   if (!token) throw new PreviewDatabaseError("Set PREVIEW_D1_API_TOKEN in the Workers Builds Preview environment.");
   const origin = execFileSync(process.execPath, ["scripts/preview-origin.mjs"], { encoding: "utf8" }).trim();
   requireCurrentBranch();
 
-  const deployEnv = { ...process.env, PREVIEW_AUTH_URL: origin };
-  delete deployEnv.PREVIEW_D1_API_TOKEN;
+  const deployEnv = { ...buildEnv, PREVIEW_AUTH_URL: origin };
   delete deployEnv.PREVIEW_D1_REQUIRED;
   delete deployEnv.PREVIEW_D1_DATABASE_ID;
 
-  const d1Env = { ...process.env, CLOUDFLARE_API_TOKEN: token };
+  const d1Env = { ...buildEnv, CLOUDFLARE_API_TOKEN: token };
   let database = findDatabase(name, d1Env);
   if (!database && process.env.PREVIEW_ISOLATE_D1 !== "true" && !hasMigrationChanges()) {
     requireCurrentBranch();
@@ -81,6 +80,7 @@ function deploy(name) {
     return;
   }
 
+  if (!seedPassword) throw new PreviewDatabaseError("Set SEED_TEST_PASSWORD in the Workers Builds Preview environment.");
   requireCurrentBranch();
   if (!database) {
     try {
@@ -96,6 +96,17 @@ function deploy(name) {
   requireCurrentBranch();
   console.log(`Applying migrations to ${name} (${id}).`);
   cf(["d1", "migrations", "apply", id, "--dir", migrationDirectory], d1Env);
+
+  requireCurrentBranch();
+  console.log(`Seeding fixtures in ${name} (${id}).`);
+  execFileSync(process.execPath, ["scripts/seed-pantry.ts", "preview", branch], {
+    env: {
+      ...d1Env,
+      PREVIEW_D1_DATABASE_ID: id,
+      SEED_TEST_PASSWORD: seedPassword,
+    },
+    stdio: "inherit",
+  });
 
   requireCurrentBranch();
   deployEnv.PREVIEW_D1_REQUIRED = "true";
