@@ -1,8 +1,9 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import { createElement } from "react";
+import { createElement, type ComponentType } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FormSelect } from "@/components/ui/FormSelect";
+import { DateRangePicker } from "@/components/ui/DateRangePicker";
+import { ListSearchField } from "@/components/ui/ListSearchField";
 import { createTestDb } from "@/test/d1";
 import ExpensesPage from "@/pages/expenses/index.astro";
 import ExpenseDetailPage from "@/pages/expenses/[id]/index.astro";
@@ -38,8 +39,8 @@ beforeEach(async () => {
     renderer: {
       check: async () => true,
       renderToStaticMarkup: async (component, props) => ({
-        html: component === FormSelect
-          ? renderToString(createElement(FormSelect, props as Parameters<typeof FormSelect>[0]))
+        html: component === DateRangePicker || component === ListSearchField
+          ? renderToString(createElement(component as ComponentType, props))
           : "",
       }),
     },
@@ -74,6 +75,7 @@ it("redirects signed-out visitors and offers manual entry when the list is empty
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   const html = await response.text();
   expect(html).toContain("No expenses yet");
+  expect(html).not.toContain("Clear search and filters");
   expect(html).toMatch(/href="\/expenses\/new"[^>]*>New expense/);
 });
 
@@ -132,23 +134,37 @@ it("preserves filters and sorting across pages and handles an empty page", async
     INSERT INTO Expense (id, userId, merchant, purchaseDate)
     SELECT printf('expense-%02d', day), 'cook', printf('Shop %02d', day), printf('2026-11-%02d', day)
     FROM days;
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, categoryId)
+    SELECT id || '-line', id, 0, 'Flour', 'default-ingredients' FROM Expense;
   `);
-  const query = "?search=Shop&sort=oldest";
+  const query = "?search=Shop&categoryId=default-ingredients&startDate=2026-11-01&endDate=2026-11-26&sort=oldest";
   const html = await (await page("cook", undefined, false, query)).text();
   expect(html).not.toContain("Shop 26");
   expect(html).toMatch(/Shop 01[\s\S]*Shop 25/);
   expect(html).toMatch(/name="search"[^>]*value="Shop"/);
   expect(html).not.toMatch(/name="(?:merchant|source)"/);
-  expect(html).toMatch(/<a href="\/expenses" class="[^"]*border-outline-strong[^"]*">Clear<\/a>/);
+  expect(html).toMatch(/<a [^>]*href="\/expenses"[^>]*>\s*Clear search and filters\s*<\/a>/);
+  expect(html).not.toContain('role="status"');
   expect(html).toMatch(/value="oldest" selected/);
-  expect(html).toMatch(/href="\/expenses\?search=Shop(?:&amp;|&)sort=oldest(?:&amp;|&)page=2" rel="next"/);
+  const nextHref = html.match(/href="([^"]+)" rel="next"/)?.[1]?.replaceAll("&amp;", "&");
+  expect(nextHref).toBe(`/expenses${query}&page=2`);
 
   const secondQuery = `${query}&page=2`;
   const second = await (await page("cook", undefined, false, secondQuery)).text();
   expect(second).toContain("Shop 26");
   expect(second).not.toContain("Shop 25");
   expect(second).not.toContain('rel="next"');
-  expect(await (await page("cook", undefined, false, secondQuery)).text()).toContain("Shop 26");
+  const previousHref = second.match(/href="([^"]+)" rel="prev"/)?.[1]?.replaceAll("&amp;", "&");
+  expect(previousHref).toBe(`/expenses${query}`);
+  const form = second.match(/<form\b[^>]*action="\/expenses"[^>]*>[\s\S]*?<\/form>/)?.[0];
+  expect(form).toMatch(/<form\b[^>]*method="get"/);
+  expect(form).toMatch(/name="search"[^>]*value="Shop"/);
+  expect(form).toMatch(/value="default-ingredients" selected/);
+  expect(form).toMatch(/name="startDate"[^>]*value="2026-11-01"/);
+  expect(form).toMatch(/name="endDate"[^>]*value="2026-11-26"/);
+  expect(form).toMatch(/value="oldest" selected/);
+  expect(form).toMatch(/type="submit"[^>]*>Apply filters<\/button>/);
+  expect(form).not.toMatch(/name="page"|data-list-search/);
 
   const empty = await (await page("cook", undefined, false, `${query}&page=3`)).text();
   expect(empty).toContain("No expenses on this page");
@@ -190,7 +206,7 @@ it("rejects embedded NULs instead of matching a truncated search pattern", async
     expect(() => listExpenses(db.db, "cook", { [key]: "flour\0mill" })).toThrow();
   }
   const response = await page("cook", undefined, false, "?search=flour%00mill");
-  expect(await response.text()).not.toMatch(/name="search"[^>]*value=/);
+  expect(await response.text()).not.toContain("Clear search and filters");
 });
 
 it("combines owner-scoped merchant and item search with category and date filters", async () => {
