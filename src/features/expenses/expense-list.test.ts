@@ -148,7 +148,8 @@ it("preserves filters and sorting across pages and handles an empty page", async
   expect(html).toMatch(/value="oldest" selected/);
   const nextHref = html.match(/href="([^"]+)" rel="next"/)?.[1]?.replaceAll("&amp;", "&");
   expect(nextHref).toBe(`/expenses${query}&page=2`);
-  expect(html).toMatch(/href="\/expenses\/export\.csv\?search=Shop(?:&amp;|&)sort=oldest"/);
+  const exportHref = html.match(/href="([^"]+)"[^>]*>Download CSV/)?.[1]?.replaceAll("&amp;", "&");
+  expect(exportHref).toBe(`/expenses/export.csv${query}`);
 
   const secondQuery = `${query}&page=2`;
   const second = await (await page("cook", undefined, false, secondQuery)).text();
