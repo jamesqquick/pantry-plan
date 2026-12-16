@@ -8,6 +8,10 @@ The main checkout is the primary checkout shown first by `git worktree list`, re
 - Initialize the new worktree's local D1 state from a consistent snapshot of the main checkout's local D1 database under `.wrangler/state/v3/d1/`. Use a SQLite backup, or copy the D1 state directory after its writers have stopped. Keep the two databases independent. If the main checkout has no local D1 state, start with an empty database. Do not overwrite an existing worktree database.
 - In the new worktree, run `pnpm db:migrate:local` and verify the local app can read the copied data. Use local bindings only when copying, migrating, or seeding test data.
 
+## Before handing off a worktree
+
+- Pick a free localhost port and set `AUTH_URL` to the matching origin in the worktree's `.dev.vars`. Run with local bindings, verify sign-in and the changed page, then leave the server running and share the direct URL.
+
 ## After merging a PR
 
 - Confirm the PR merged. In the primary checkout, verify you're on `main` and run `git pull --ff-only origin main`. If local changes or diverging history block the pull, preserve the changes and report the blocker.
