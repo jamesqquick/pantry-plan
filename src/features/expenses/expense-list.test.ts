@@ -161,7 +161,9 @@ it("preserves filters and sorting across pages and handles an empty page", async
   expect(form).toMatch(/name="search"[^>]*value="Shop"/);
   expect(form).toMatch(/value="default-ingredients" selected/);
   expect(form).toMatch(/name="startDate"[^>]*value="2026-11-01"/);
-  expect(form).toMatch(/name="endDate"[^>]*value="2026-11-26"/);
+  const endDate = form?.match(/<input\b[^>]*\bname="endDate"[^>]*>/)?.[0];
+  expect(endDate).toContain('value="2026-11-26"');
+  expect(endDate).not.toMatch(/\bmin=/);
   expect(form).toMatch(/value="oldest" selected/);
   expect(form).toMatch(/type="submit"[^>]*>Apply filters<\/button>/);
   expect(form).not.toMatch(/name="page"|data-list-search/);
