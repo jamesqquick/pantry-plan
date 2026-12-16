@@ -208,6 +208,16 @@ local values in `.dev.vars` before using authenticated or AI-backed features.
 For Google sign-in locally, configure `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET`.
 
+To initialize local D1 with the test fixtures, run:
+
+```bash
+pnpm db:migrate:local
+pnpm db:seed local
+```
+
+Add representative synthetic examples to `scripts/pantry-fixtures.ts` as
+new test cases come up. Keep fixture IDs stable so reseeding preserves edits.
+
 ### Search on paginated lists
 
 Use [Recipes](src/pages/recipes/index.astro) as the example. Read search,
@@ -399,15 +409,10 @@ With `pnpm run deploy:preview:ci` as the Cloudflare Workers Builds **Preview
 command**, branches use shared Preview D1 by default. The command creates a
 database named `pantry-plan-prv-<branch-prefix>-<hash>` if the branch changes
 `src/db/migrations/` since it diverged from `main`, or if its Preview build
-settings set `PREVIEW_ISOLATE_D1=true`. For an isolated branch, the command
-applies the checked-out migrations and passes the D1 UUID to Astro before it
-builds. A failed Git comparison, provisioning step, or migration stops the
-deploy.
-
-New branch databases start without test accounts or recipes. Once a branch
-has its own D1, it keeps that database across pushes, including after a
-migration is removed from the branch or the opt-in is turned off. The Preview
-URL stays the same regardless of which database it uses.
+settings set `PREVIEW_ISOLATE_D1=true`. Isolated Preview builds apply
+migrations and seed missing fixtures before deploying. Each branch keeps its
+database, test data, and Preview URL across pushes. Shared Preview builds
+skip seeding.
 
 To pilot the command:
 
@@ -455,6 +460,10 @@ the dedicated database separately after review. After merge, apply migrations
 from updated `main` to shared Preview D1 and run any required backfills.
 
 #### Updating Preview test data
+
+To seed an existing isolated Preview outside a build, run
+`pnpm db:seed preview <branch>` with a D1 Edit token and the Preview seed
+secret in your environment.
 
 Record needed test data in the PR description. If the PR uses a dedicated
 Preview database, add test records there first. After merge, add only the

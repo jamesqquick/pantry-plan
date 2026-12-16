@@ -1,12 +1,12 @@
 # Local data in Git worktrees
 
-The main checkout is the primary checkout shown first by `git worktree list`, regardless of its current branch. Its local D1 database is the baseline for manual testing.
+The main checkout is the primary checkout shown first by `git worktree list`. The fixtures in `scripts/pantry-fixtures.ts` are the baseline for manual testing.
 
 ## When creating a worktree
 
-- Copy the main checkout's ignored local environment files used by the app, such as `.env` and `.dev.vars`, when present. Verify the destination files are ignored; copy only files that do not already exist. Keep their contents out of logs and commits.
-- Initialize the new worktree's local D1 state from a consistent snapshot of the main checkout's local D1 database under `.wrangler/state/v3/d1/`. Use a SQLite backup, or copy the D1 state directory after its writers have stopped. Keep the two databases independent. If the main checkout has no local D1 state, start with an empty database. Do not overwrite an existing worktree database.
-- In the new worktree, run `pnpm db:migrate:local` and verify the local app can read the copied data. Use local bindings only when copying, migrating, or seeding test data.
+- Copy `.dev.vars` from the main checkout into the new worktree. Verify Git ignores the destination file.
+- Run `pnpm db:migrate:local` and `pnpm db:seed local` in the new worktree, then verify the local app can read the seeded data.
+- When a feature adds a useful test case, update `scripts/pantry-fixtures.ts` in the same PR. Keep existing fixture IDs stable.
 
 ## Before handing off a worktree
 
@@ -21,7 +21,7 @@ The main checkout is the primary checkout shown first by `git worktree list`, re
 
 ## Before removing a worktree after a PR closes
 
-- Review the worktree's local data for useful manual test cases. If the PR was merged, keep representative examples for the behavior that landed. For a new recipe flag, for example, keep recipes with the flag both on and off when both states are meaningful. Skip scratch data, sessions, and credentials.
+- Review the worktree's local data for one-off test cases worth preserving in the main checkout. Keep only the records needed to reproduce those cases.
 - Before importing, back up the main checkout's local database and confirm its code and schema support the changes. Apply migrations from the main checkout only after it contains them. If it is still on an older checkout, preserve a targeted fixture export and report what needs to be imported later.
 - Merge selected rows or fields in a transaction using stable IDs and the correct local owner. Keep related rows together and preserve unrelated edits made in the main checkout. Never replace the main database with a worktree snapshot. Verify the affected records through a local query or the app before removing the worktree. If there is nothing useful to bring back, say so.
 
