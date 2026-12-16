@@ -1,0 +1,43 @@
+name: Clean up branch Preview D1
+
+on:
+  delete:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Deleted branch to clean up
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-d1-cleanup-${{ inputs.branch || github.event.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: >-
+      (github.event_name == 'delete' && github.event.ref_type == 'branch') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - run: npm install --global pnpm@10.11.1
+      - run: pnpm install --frozen-lockfile
+      - name: Remove the deleted branch's resources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLEANUP_API_TOKEN }}
+          DELETED_BRANCH: ${{ inputs.branch || github.event.ref }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Set PREVIEW_CLEANUP_API_TOKEN to enable cleanup."; exit 1; }
+          node scripts/preview-d1.mjs cleanup "$DELETED_BRANCH"
