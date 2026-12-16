@@ -1,6 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import AppLayout from "@/layouts/AppLayout.astro";
+import ListResultsSummary from "@/components/ui/ListResultsSummary.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import ExpenseFilters from "@/components/expenses/ExpenseFilters.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
@@ -61,7 +62,8 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
       </section>
     ) : null}
 
-    <ExpenseFilters filters={filters} categories={categories} showReset={filtered || page > 1} />
+    <ExpenseFilters filters={filters} categories={categories} />
+    <ListResultsSummary clearHref={filtered ? "/expenses" : undefined} />
 
     {!loadFailed && (expenses.length === 0 ? (
       <section aria-labelledby="expense-list-empty" class="space-y-2 rounded-lg border border-dashed border-border bg-card/50 p-8 text-center">

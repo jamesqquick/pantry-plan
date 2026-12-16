@@ -2,8 +2,7 @@ import { env } from "cloudflare:workers";
 import { getBooleanFlag } from "@/lib/feature-flags";
 
 async function evaluateExpenseAccess(user: App.Locals["user"]): Promise<boolean> {
-  if (!user?.emailVerified) return false;
-  const email = user.email.trim().toLowerCase();
+  const email = user?.email.trim().toLowerCase();
   if (!email) return false;
 
   try {

@@ -51,7 +51,7 @@ export function DateRangePicker({ startDate = "", endDate = "" }: DateRangePicke
       </label>
       <label className="min-w-0 space-y-1 text-sm font-medium">
         <span className="block">To</span>
-        <Input type="date" name={enhanced ? undefined : "endDate"} value={end} min={start || undefined}
+        <Input type="date" name={enhanced ? undefined : "endDate"} value={end} min={enhanced && start ? start : undefined}
           max="9999-12-31" className="min-h-11 min-w-0 px-2"
           onChange={(event) => {
             if (event.currentTarget.validity.valid) setEnd(event.currentTarget.value);

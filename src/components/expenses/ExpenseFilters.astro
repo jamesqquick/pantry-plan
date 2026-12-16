@@ -1,17 +1,14 @@
 ---
-import { Search } from "lucide-react";
-import { buttonClasses } from "@/components/ui/button-styles";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
-import { FormSelect } from "@/components/ui/FormSelect";
+import ListFilterForm from "@/components/ui/ListFilterForm.astro";
 import { expenseSortLabels, type ExpenseListFilters } from "@/features/expenses/expense-filters";
 
 interface Props {
   filters: ExpenseListFilters;
   categories: { id: string; name: string; archivedAt: Date | null }[];
-  showReset: boolean;
 }
 
-const { filters, categories, showReset } = Astro.props;
+const { filters, categories } = Astro.props;
 const categoryOptions = [{ value: "", label: "All categories" }];
 if (filters.categoryId && !categories.some(({ id }) => id === filters.categoryId)) {
   categoryOptions.push({ value: filters.categoryId, label: "Unavailable category" });
@@ -21,23 +18,35 @@ categoryOptions.push(...categories.map(({ id, name, archivedAt }) => ({
 })));
 const sortOptions = Object.entries(expenseSortLabels).map(([value, label]) => ({ value, label }));
 ---
-<form method="get" action="/expenses" role="search" aria-label="Filter expenses"
-  class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_minmax(0,14rem)_minmax(0,9rem)_auto]">
-  <label class="min-w-0 space-y-1 text-sm font-medium sm:col-span-2 lg:col-span-1">
-    <span class="block">Search expenses</span>
-    <span data-slot="input-group" class="flex min-h-11 items-center gap-2 rounded-input border border-input bg-card px-3 focus-within:ring-2 focus-within:ring-ring">
-      <input data-slot="input-group-control" type="search" name="search" maxlength="200" value={filters.search}
-        placeholder="Item name or merchant" class="min-w-0 flex-1 bg-transparent text-body outline-none" />
-      <span data-slot="input-group-addon" data-align="inline-start" class="order-first shrink-0 text-muted-foreground">
-        <Search aria-hidden="true" className="size-4" />
-      </span>
-    </span>
-  </label>
-  <FormSelect client:load label="Category" name="categoryId" defaultValue={filters.categoryId ?? ""} options={categoryOptions} />
-  <DateRangePicker client:load startDate={filters.startDate} endDate={filters.endDate} />
-  <FormSelect client:load label="Sort by" name="sort" defaultValue={filters.sort} options={sortOptions} />
-  <div class="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1 lg:flex-nowrap">
-    <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Apply</button>
-    {showReset && <a href="/expenses" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>Clear</a>}
+<ListFilterForm
+  action="/expenses"
+  aria-label="Filter expenses"
+  liveSearch={false}
+  searchField={{
+    id: "expense-list-search",
+    label: "Search expenses",
+    placeholder: "Item name or merchant",
+    search: filters.search ?? "",
+    maxLength: 200,
+  }}
+>
+  <div slot="filters" class="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">
+    <div class="grid min-w-0 gap-1">
+      <label for="expense-filter-category" class="text-sm font-medium">Category</label>
+      <select id="expense-filter-category" name="categoryId" class="select-control min-h-(--list-control-height) w-full min-w-0 bg-card px-3 text-body">
+        {categoryOptions.map(({ value, label }) => (
+          <option value={value} selected={value === (filters.categoryId ?? "")}>{label}</option>
+        ))}
+      </select>
+    </div>
+    <DateRangePicker client:load startDate={filters.startDate} endDate={filters.endDate} />
+    <div class="grid min-w-0 gap-1">
+      <label for="expense-filter-sort" class="text-sm font-medium">Sort by</label>
+      <select id="expense-filter-sort" name="sort" class="select-control min-h-(--list-control-height) w-full min-w-0 bg-card px-3 text-body">
+        {sortOptions.map(({ value, label }) => (
+          <option value={value} selected={value === filters.sort}>{label}</option>
+        ))}
+      </select>
+    </div>
   </div>
-</form>
+</ListFilterForm>
