@@ -39,8 +39,17 @@ export default defineConfig((ctx) => {
 					SESSION: bindings.kv({
 						id: "6ab671e2da2d452d85eb1d83ce28dcd0",
 					}),
+					FLAGS: bindings.flagship({
+						id: "fd4d7b82-85af-49f7-ba1e-b5f535cc4bff",
+						dev: {
+							remote: true,
+						},
+					}),
 					RECIPE_PHOTOS: bindings.r2({
 						name: "quickpantry-recipe-photos-preview",
+					}),
+					EXPENSE_RECEIPTS: bindings.r2({
+						name: "quickpantry-expense-receipts-preview",
 					}),
 					AI: bindings.ai({}),
 					IMAGES: bindings.images({}),
@@ -128,6 +137,9 @@ export default defineConfig((ctx) => {
 				}),
 				RECIPE_PHOTOS: bindings.r2({
 					name: "quickpantry-recipe-photos",
+				}),
+				EXPENSE_RECEIPTS: bindings.r2({
+					name: "quickpantry-expense-receipts",
 				}),
 				EMAIL: bindings.sendEmail({
 					allowedSenderAddresses: [
