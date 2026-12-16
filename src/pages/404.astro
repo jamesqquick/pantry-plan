@@ -6,30 +6,140 @@ import { buttonClasses } from "@/components/ui/button-styles";
 export const prerender = true;
 ---
 
-<BaseLayout title="Not found — Quick Pantry">
-  <main id="main-content" class="min-h-screen flex items-center justify-center bg-background text-foreground px-6">
-    <div class="text-center space-y-6 max-w-md">
-      <div class="inline-flex items-center justify-center w-20 h-20 rounded-full bg-primary-icon-bg">
-        <span class="text-4xl" aria-hidden="true">🥣</span>
+<BaseLayout title="Page not found | Quick Pantry">
+  <main id="main-content" class="not-found">
+    <section class="ticket" aria-labelledby="not-found-heading">
+      <div class="ticket-header">
+        <p class="wordmark">Quick Pantry</p>
+        <p class="stamp">404</p>
       </div>
-      <h1 class="font-display text-4xl text-foreground">404</h1>
-      <p class="text-lg text-muted-foreground">
-        The page you're looking for isn't on the menu.
-      </p>
-      <div class="flex flex-wrap items-center justify-center gap-3">
-        <a
-          href="/recipes"
-          class={buttonClasses({ className: "px-5 py-2.5" })}
-        >
-          Back to recipes
-        </a>
-        <a
-          href="/"
-          class={buttonClasses({ variant: "secondary", className: "px-5 py-2.5" })}
-        >
-          Go home
-        </a>
+
+      <div class="ticket-body">
+        <div>
+          <h1 id="not-found-heading">Page not found</h1>
+          <p class="message">The page you're looking for isn't on the menu. It may have moved, or the link might be out of date.</p>
+          <a href="/" class={buttonClasses({ className: "mt-6 min-h-11 px-5" })}>Go home</a>
+        </div>
+
+        <svg class="liner" viewBox="0 0 240 176" aria-hidden="true" focusable="false">
+          <g transform="rotate(-11 120 88)">
+            <path
+              d="M53 78h134l-19 53c-4 11-24 19-48 19s-44-8-48-19Z"
+              fill="var(--butter)"
+              stroke="var(--ink)"
+              stroke-width="2.5"
+              stroke-linejoin="round"
+            />
+            <path
+              d="m73 91 12 38m8-32 8 43m19-40v42m27-45-8 43m28-49-12 38"
+              fill="none"
+              stroke="var(--tomato-dark)"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+            <ellipse cx="120" cy="78" rx="67" ry="24" fill="var(--tile-tomato-bg)" stroke="var(--ink)" stroke-width="2.5" />
+            <path
+              d="M63 82c14-12 36-16 57-16s43 4 57 16m-68 2 4 2m17-8 3-1m7 11 3-2"
+              fill="none"
+              stroke="var(--tomato-dark)"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </g>
+          <path
+            d="M196 31v20m-10-10h20M42 53v14m-7-7h14"
+            fill="none"
+            stroke="var(--tomato)"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
       </div>
-    </div>
+    </section>
   </main>
 </BaseLayout>
+
+<style>
+  .not-found {
+    display: grid;
+    min-height: 100vh;
+    min-height: 100dvh;
+    place-items: center;
+    padding: clamp(1.25rem, 5vw, 4rem);
+    background: var(--butter);
+  }
+
+  .ticket {
+    --ticket-gutter: clamp(1.25rem, 5vw, 3.5rem);
+    width: min(100%, 53rem);
+    border: 2px solid var(--ink);
+    border-radius: 0.625rem;
+    background: var(--paper);
+    box-shadow: 0.35rem 0.35rem 0 var(--tomato);
+  }
+
+  .ticket-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    border-bottom: 1px dashed var(--input);
+    padding: 1rem var(--ticket-gutter);
+  }
+
+  .wordmark {
+    font-family: var(--font-display);
+    font-size: clamp(1.25rem, 3.5vw, 1.625rem);
+    font-weight: 700;
+  }
+
+  .stamp {
+    border: 2px solid currentColor;
+    border-radius: 0.25rem;
+    padding: 0.1em 0.45em;
+    color: var(--tomato-dark);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    transform: rotate(7deg);
+  }
+
+  .ticket-body {
+    display: grid;
+    align-items: center;
+    gap: 1.25rem;
+    padding: clamp(1.75rem, 5vw, 4rem) var(--ticket-gutter);
+  }
+
+  h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2.5rem, 6.5vw, 4.25rem);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+
+  .message {
+    max-width: 36ch;
+    margin-top: 1rem;
+    color: var(--muted-foreground);
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+
+  .liner {
+    width: min(100%, 11rem);
+    justify-self: end;
+  }
+
+  @media (min-width: 42rem) {
+    .ticket-body {
+      grid-template-columns: 3fr 2fr;
+    }
+
+    .liner {
+      width: 100%;
+    }
+  }
+</style>
