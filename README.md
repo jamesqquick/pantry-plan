@@ -265,12 +265,11 @@ and apply the expense migrations to the preview database. If a preview database
 already has the earlier expense migrations, use a fresh preview database or
 reconcile its migration history before applying the renumbered migrations.
 
-Only signed-in accounts with a verified email are eligible. Use a verified
-Google sign-in for beta testing; password signup does not verify the address.
-Check that an allowlisted account can open Expenses and that a second account
-can't open it from navigation or a direct link. Disabling the flag with its
-default set to `false` hides Expenses and blocks its actions without deleting
-saved expenses.
+Signed-in accounts can access Expenses when the flag allows their account email,
+including password accounts with unverified addresses. Check that an allowlisted
+account can open Expenses and that a second account can't open it from navigation
+or a direct link. Disabling the flag with its default set to `false` hides
+Expenses and blocks its actions without deleting saved expenses.
 
 ### Recipe display photos
 
