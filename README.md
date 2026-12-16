@@ -381,12 +381,18 @@ configured, and recipe search uses D1 title matching.
 #### Isolating D1 by branch
 
 With `pnpm run deploy:preview:ci` as the Cloudflare Workers Builds **Preview
-command**, Workers Builds uses `WORKERS_CI_BRANCH` to find or create a database
-named `pantry-plan-prv-<branch-prefix>-<hash>`. It applies the checked-out
-branch's SQL migrations and passes the same D1 UUID to the Astro build. The
-Preview URL and database stay the same across pushes. A provisioning or
-migration failure stops the build before it deploys. New databases start
-without test accounts or recipes.
+command**, branches use shared Preview D1 by default. The command creates a
+database named `pantry-plan-prv-<branch-prefix>-<hash>` if the branch changes
+`src/db/migrations/` since it diverged from `main`, or if its Preview build
+settings set `PREVIEW_ISOLATE_D1=true`. For an isolated branch, the command
+applies the checked-out migrations and passes the D1 UUID to Astro before it
+builds. A failed Git comparison, provisioning step, or migration stops the
+deploy.
+
+New branch databases start without test accounts or recipes. Once a branch
+has its own D1, it keeps that database across pushes, including after a
+migration is removed from the branch or the opt-in is turned off. The Preview
+URL stays the same regardless of which database it uses.
 
 To pilot the command:
 
@@ -398,10 +404,11 @@ To pilot the command:
    `pnpm run deploy:preview:ci`. Existing Previews have their own build
    settings, so set the secret on each pilot Preview too. Keep the Preview
    Base and production commands as they are during the pilot.
-3. Sign in and create a synthetic recipe in one Preview. Verify the other
-   Preview uses a different D1 UUID. Push an update and check that the first
-   Preview keeps its UUID, URL, and recipe. Check that a failed migration
-   prevents deployment.
+3. Start with two branches without migration changes. Verify both use shared
+   D1. Set `PREVIEW_ISOLATE_D1=true` on one and add a migration on the other.
+   Verify they get different D1 UUIDs and cannot see each other's test data.
+   Push an update and check that the first Preview keeps its UUID, URL, and
+   recipe. Check that a failed migration prevents deployment.
 4. Set the GitHub Actions secret `PREVIEW_CLEANUP_API_TOKEN` before merging the
    cleanup workflow. Use a [user-owned Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/#create-an-api-token)
    scoped to this account, with D1 Edit, Workers Scripts Edit, and access to

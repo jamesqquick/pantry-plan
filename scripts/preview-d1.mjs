@@ -4,6 +4,7 @@ import { PreviewDatabaseError, previewDatabaseName, requireIsolatedDatabaseId } 
 const worker = "pantry-plan";
 const workerTag = "60e26435a13b4e16aac8cca8eeaa0436";
 const repository = "https://github.com/jamesqquick/pantry-plan.git";
+const migrationDirectory = "src/db/migrations";
 const [operation, cleanupBranch] = process.argv.slice(2);
 const branch = operation === "deploy" ? process.env.WORKERS_CI_BRANCH : cleanupBranch;
 
@@ -36,6 +37,21 @@ function findDatabase(name, env) {
   return databases[0];
 }
 
+function hasMigrationChanges() {
+  const base = "refs/remotes/preview-base/main";
+  const shallow = execFileSync("git", ["rev-parse", "--is-shallow-repository"], { encoding: "utf8" }).trim() === "true";
+  execFileSync("git", [
+    "fetch", "--no-tags", ...(shallow ? ["--unshallow"] : []),
+    repository, `+refs/heads/main:${base}`, `refs/heads/${branch}`,
+  ], { stdio: "inherit" });
+  const diff = spawnSync("git", ["diff", "--quiet", `${base}...HEAD`, "--", migrationDirectory], {
+    stdio: "inherit",
+  });
+  if (diff.status === 0) return false;
+  if (diff.status === 1) return true;
+  throw new PreviewDatabaseError("Could not compare the branch migrations with main.");
+}
+
 function findPreview() {
   const perPage = 50;
   for (let page = 1; ; page++) {
@@ -51,8 +67,21 @@ function deploy(name) {
   const origin = execFileSync(process.execPath, ["scripts/preview-origin.mjs"], { encoding: "utf8" }).trim();
   requireCurrentBranch();
 
+  const deployEnv = { ...process.env, PREVIEW_AUTH_URL: origin };
+  delete deployEnv.PREVIEW_D1_API_TOKEN;
+  delete deployEnv.PREVIEW_D1_REQUIRED;
+  delete deployEnv.PREVIEW_D1_DATABASE_ID;
+
   const d1Env = { ...process.env, CLOUDFLARE_API_TOKEN: token };
   let database = findDatabase(name, d1Env);
+  if (!database && process.env.PREVIEW_ISOLATE_D1 !== "true" && !hasMigrationChanges()) {
+    requireCurrentBranch();
+    console.log("Using shared Preview D1.");
+    execFileSync("pnpm", ["run", "deploy:preview"], { env: deployEnv, stdio: "inherit" });
+    return;
+  }
+
+  requireCurrentBranch();
   if (!database) {
     try {
       database = cf(["d1", "create", "--name", name], d1Env);
@@ -66,13 +95,11 @@ function deploy(name) {
   const id = requireIsolatedDatabaseId(database.uuid);
   requireCurrentBranch();
   console.log(`Applying migrations to ${name} (${id}).`);
-  cf(["d1", "migrations", "apply", id, "--dir", "src/db/migrations"], d1Env);
+  cf(["d1", "migrations", "apply", id, "--dir", migrationDirectory], d1Env);
 
   requireCurrentBranch();
-  const deployEnv = {
-    ...process.env, PREVIEW_AUTH_URL: origin, PREVIEW_D1_REQUIRED: "true", PREVIEW_D1_DATABASE_ID: id,
-  };
-  delete deployEnv.PREVIEW_D1_API_TOKEN;
+  deployEnv.PREVIEW_D1_REQUIRED = "true";
+  deployEnv.PREVIEW_D1_DATABASE_ID = id;
   execFileSync("pnpm", ["run", "deploy:preview"], { env: deployEnv, stdio: "inherit" });
 }
 
