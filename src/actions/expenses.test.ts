@@ -54,11 +54,11 @@ const values = {
   ],
 };
 
-it("targets the normalized verified email and keeps all actions closed to non-beta accounts", async () => {
+it("targets the normalized email without requiring verification and blocks accounts without the flag", async () => {
   runtime.getBooleanValue.mockImplementation(async (_key, fallback, targeting) =>
     targeting?.email === "cook@example.test" ? true : fallback,
   );
-  const owner = context("cook", true, " COOK@Example.test ");
+  const owner = context("cook", false, " COOK@Example.test ");
   const saved = await expenses.create.orThrow.call(owner, { ...values, requestId: "beta" });
   const before = await expenses.get.orThrow.call(owner, saved);
   expect(runtime.getBooleanValue).toHaveBeenCalledExactlyOnceWith("expense-tracking", false, { email: "cook@example.test" });
@@ -81,10 +81,10 @@ it("targets the normalized verified email and keeps all actions closed to non-be
   expect(prepare).not.toHaveBeenCalled();
 });
 
-it.each(["missing", "failure", "unverified"])("fails closed when expense access is %s", async (mode) => {
+it.each(["missing", "failure"])("fails closed when expense access is %s", async (mode) => {
   if (mode === "missing") runtime.env.FLAGS = undefined;
   if (mode === "failure") runtime.getBooleanValue.mockRejectedValue(new TypeError("Binding unavailable"));
-  await expect(expenses.list.orThrow.call(context("cook", mode !== "unverified"), {}))
+  await expect(expenses.list.orThrow.call(context(), {}))
     .rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(runtime.getBooleanValue).toHaveBeenCalledTimes(mode === "failure" ? 1 : 0);
 });

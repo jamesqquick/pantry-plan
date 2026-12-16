@@ -204,6 +204,13 @@
       "when": 1797352794532,
       "tag": "0028_invalidate_recipe_title_search_key",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797363220263,
+      "tag": "0029_good_shocker",
+      "breakpoints": true
     }
   ]
 }

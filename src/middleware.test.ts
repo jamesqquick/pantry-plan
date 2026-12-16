@@ -120,10 +120,9 @@ describe("browser session middleware", () => {
   });
 
   it.each(["/expenses", "/expenses/", "/expenses/new", "/expenses/purchase", "/expenses/purchase/edit"])(
-    "blocks %s before rendering for a verified account without the flag",
+    "blocks %s before rendering for a signed-in account without the flag",
     async (path) => {
       const cookie = await signUp();
-      test.sqlite.prepare("UPDATE user SET emailVerified = 1 WHERE email = ?").run(account.email);
       const getBooleanValue = vi.fn(async () => false);
       Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
       const { context, next } = request(path, { headers: { cookie } });
@@ -136,14 +135,14 @@ describe("browser session middleware", () => {
     },
   );
 
-  it("reuses expense access in the layout and rechecks a new request", async () => {
+  it("allows an unverified account with the flag and rechecks access on a new request", async () => {
     const cookie = await signUp();
-    test.sqlite.prepare("UPDATE user SET emailVerified = 1 WHERE email = ?").run(account.email);
     const getBooleanValue = vi.fn<Flagship["getBooleanValue"]>().mockResolvedValueOnce(true).mockResolvedValue(false);
     Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
     const { context, rendered } = request("/expenses", { headers: { cookie } });
 
     const response = await onRequest(context, async () => {
+      expect(context.locals.user?.emailVerified).toBe(false);
       expect(await hasExpenseAccess(context.locals)).toBe(true);
       return rendered;
     });
@@ -155,13 +154,9 @@ describe("browser session middleware", () => {
     expect(getBooleanValue).toHaveBeenCalledTimes(2);
   });
 
-  it("does not evaluate Expenses for an unverified or signed-out visitor", async () => {
+  it("does not evaluate Expenses for a signed-out visitor", async () => {
     const getBooleanValue = vi.fn(async () => true);
     Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
-    const unverified = request("/expenses", { headers: { cookie: await signUp() } });
-    expect(await onRequest(unverified.context, unverified.next)).toMatchObject({ status: 404 });
-    expect(unverified.next).not.toHaveBeenCalled();
-
     const signedOut = request("/expenses/new");
     const response = await onRequest(signedOut.context, signedOut.next);
     expect(response).toMatchObject({ status: 302 });
