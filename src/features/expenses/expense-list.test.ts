@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
 import { ListSearchField } from "@/components/ui/ListSearchField";
+import { ReceiptDropzone } from "@/components/expenses/ReceiptDropzone";
 import { currentMonthRange, parseExpenseListUrl } from "./expense-filters";
 import { createTestDb } from "@/test/d1";
 import ExpensesPage from "@/pages/expenses/index.astro";
@@ -39,7 +40,7 @@ beforeEach(async () => {
     renderer: {
       check: async () => true,
       renderToStaticMarkup: async (component, props) => ({
-        html: component === DateRangePicker || component === ListSearchField
+        html: component === DateRangePicker || component === ListSearchField || component === ReceiptDropzone
           ? renderToString(createElement(component as ComponentType, props))
           : "",
       }),

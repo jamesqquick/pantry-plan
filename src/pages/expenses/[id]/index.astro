@@ -40,36 +40,40 @@ const date = expense.purchaseDate && new Intl.DateTimeFormat("en-US", { dateStyl
         </a>
       )}
     </PageHeader>
-    <div class="max-w-2xl space-y-8">
-      <dl class="divide-y divide-border rounded-lg border border-border bg-card px-4 sm:px-5">
-        <div class="expense-detail-row">
-          <dt>Merchant</dt>
-          <dd class="break-words">{expense.merchant ?? "Not entered"}</dd>
-        </div>
-        <div class="expense-detail-row">
-          <dt>Purchase date</dt>
-          <dd>{date ? <time datetime={expense.purchaseDate!}>{date}</time> : "Not entered"}</dd>
-        </div>
-        <div class="expense-detail-row">
-          <dt>Category</dt>
-          <dd class="break-words">{expense.categoryName ?? "Uncategorized"}</dd>
-        </div>
-        <div class="expense-detail-row expense-detail-total">
-          <dt>Total</dt>
-          <dd class="break-words text-xl font-bold tabular-nums text-card-foreground">
-            {expense.totalMinor === null ? "Pending" : formatDollars(expense.totalMinor)}
-          </dd>
-        </div>
-      </dl>
-      <ExpenseReceiptSection expenseId={expense.id} receipt={receipt}
-        result={Astro.url.searchParams.get("receipt")} error={Astro.url.searchParams.get("receiptError")} />
-      {expense.notes && (
-        <section class="space-y-2">
-          <h2 class="font-display text-xl">Notes</h2>
-          <p class="whitespace-pre-wrap break-words">{expense.notes}</p>
-        </section>
-      )}
-      <DeleteExpenseButton client:load id={expense.id} revision={expense.revision} />
+    <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,58fr)_minmax(0,42fr)]">
+      <div class="min-w-0 space-y-8">
+        <dl class="divide-y divide-border rounded-lg border border-border bg-card px-4 sm:px-5">
+          <div class="expense-detail-row">
+            <dt>Merchant</dt>
+            <dd class="break-words">{expense.merchant ?? "Not entered"}</dd>
+          </div>
+          <div class="expense-detail-row">
+            <dt>Purchase date</dt>
+            <dd>{date ? <time datetime={expense.purchaseDate!}>{date}</time> : "Not entered"}</dd>
+          </div>
+          <div class="expense-detail-row">
+            <dt>Category</dt>
+            <dd class="break-words">{expense.categoryName ?? "Uncategorized"}</dd>
+          </div>
+          <div class="expense-detail-row expense-detail-total">
+            <dt>Total</dt>
+            <dd class="break-words text-xl font-bold tabular-nums text-card-foreground">
+              {expense.totalMinor === null ? "Pending" : formatDollars(expense.totalMinor)}
+            </dd>
+          </div>
+        </dl>
+        {expense.notes && (
+          <section class="space-y-2">
+            <h2 class="font-display text-xl">Notes</h2>
+            <p class="whitespace-pre-wrap break-words">{expense.notes}</p>
+          </section>
+        )}
+        <DeleteExpenseButton client:load id={expense.id} revision={expense.revision} />
+      </div>
+      <div class="min-w-0">
+        <ExpenseReceiptSection expenseId={expense.id} receipt={receipt}
+          result={Astro.url.searchParams.get("receipt")} error={Astro.url.searchParams.get("receiptError")} />
+      </div>
     </div>
   </div>
 </AppLayout>

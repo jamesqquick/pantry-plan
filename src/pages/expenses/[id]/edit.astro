@@ -32,12 +32,14 @@ const receipt = await getExpenseReceipt(db, user.id, expense.id);
         {expense.status === "draft" && <p class="text-muted-foreground">Draft · saving changes won’t confirm this expense.</p>}
       </div>
     </PageHeader>
-    <ManualExpenseForm client:load categories={categories}
-      editing={{ id: expense.id, revision: expense.revision, status: expense.status }}
-      initialExpense={{ merchant: expense.merchant, purchaseDate: expense.purchaseDate, notes: expense.notes,
-        categoryId: expense.categoryId, totalMinor: expense.totalMinor, currency: expense.currency }}
-    />
-    <ExpenseReceiptSection expenseId={expense.id} receipt={receipt} returnTo="edit"
-      result={Astro.url.searchParams.get("receipt")} error={Astro.url.searchParams.get("receiptError")} />
+    <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,58fr)_minmax(0,42fr)]">
+      <ManualExpenseForm client:load categories={categories}
+        editing={{ id: expense.id, revision: expense.revision, status: expense.status }}
+        initialExpense={{ merchant: expense.merchant, purchaseDate: expense.purchaseDate, notes: expense.notes,
+          categoryId: expense.categoryId, totalMinor: expense.totalMinor, currency: expense.currency }}
+      />
+      <ExpenseReceiptSection expenseId={expense.id} receipt={receipt} returnTo="edit"
+        result={Astro.url.searchParams.get("receipt")} error={Astro.url.searchParams.get("receiptError")} />
+    </div>
   </div>
 </AppLayout>
