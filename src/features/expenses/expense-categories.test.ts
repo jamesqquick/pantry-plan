@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { expense, expenseCategory, expenseItem, user } from "@/db";
+import { expense, expenseCategory, user } from "@/db";
 import { createTestDb } from "@/test/d1";
 import {
   archiveExpenseCategory,
@@ -26,41 +26,36 @@ const purchase = {
   merchant: "Market",
   purchaseDate: "2026-12-01",
   currency: "USD",
-  sharedAdjustments: { taxMinor: 0, discountMinor: 0, feesMinor: 0 },
-  lines: [{ name: "Booth", lineTotalMinor: 4500, isBusiness: true }],
+  totalMinor: 4500,
 };
 
-it("saves categories with the expense, reusing normalized matches and retrying without duplicates", async () => {
+it("saves categories on the expense, reuses normalized matches, and retries without duplicates", async () => {
   const { db } = test;
   const input = { ...purchase, status: "confirmed", requestId: "purchase", newCategoryName: " Market  fees " };
   const saved = await createExpense(db, "cook", input);
   await expect(createExpense(db, "cook", input)).resolves.toEqual(saved);
   const current = await getExpense(db, "cook", saved);
-  expect(current.lines[0]).toMatchObject({ categoryName: "Market fees" });
+  expect(current).toMatchObject({ categoryName: "Market fees", totalMinor: 4500 });
 
   const second = await createExpense(db, "cook", { ...input, requestId: "another", newCategoryName: "MARKET FEES" });
-  expect((await getExpense(db, "cook", second)).lines[0]?.categoryId).toBe(current.lines[0]?.categoryId);
+  expect((await getExpense(db, "cook", second)).categoryId).toBe(current.categoryId);
 
   await editExpense(db, "cook", {
-    ...purchase, ...saved, revision: current.revision, newCategoryName: "Ｐａｃｋａｇｉｎｇ",
-    lines: [{ ...purchase.lines[0], id: current.lines[0]!.id }],
+    ...purchase, ...saved, revision: current.revision, categoryId: "default-packaging", newCategoryName: undefined,
   });
-  expect((await getExpense(db, "cook", saved)).lines[0]).toMatchObject({
-    id: current.lines[0]!.id, categoryId: "default-packaging", categoryName: "Packaging",
+  expect(await getExpense(db, "cook", saved)).toMatchObject({
+    categoryId: "default-packaging", categoryName: "Packaging",
   });
 
   await expect(editExpense(db, "cook", {
-    ...purchase, ...saved, revision: current.revision, newCategoryName: "Unused",
+    ...purchase, ...saved, revision: current.revision, newCategoryName: "Unused", categoryId: null,
   })).rejects.toMatchObject({ code: "stale" });
 
   const edited = await getExpense(db, "cook", saved);
   await editExpense(db, "cook", {
-    ...purchase, ...saved, revision: edited.revision, newCategoryName: "Booth rental",
-    lines: [{ ...purchase.lines[0], id: edited.lines[0]!.id }],
+    ...purchase, ...saved, revision: edited.revision, categoryId: null, newCategoryName: "Booth rental",
   });
-  expect((await getExpense(db, "cook", saved)).lines[0]).toMatchObject({
-    id: edited.lines[0]!.id, categoryName: "Booth rental",
-  });
+  expect(await getExpense(db, "cook", saved)).toMatchObject({ categoryName: "Booth rental" });
   expect((await listExpenseCategories(db, "cook")).filter(({ userId }) => userId)).toMatchObject([
     { name: "Booth rental" }, { name: "Market fees" },
   ]);
@@ -75,7 +70,7 @@ it("rolls back a new category when the expense write fails and rejects archived 
     .rejects.toMatchObject({ code: "invalid_category" });
   expect(await db.select().from(expense)).toEqual([]);
 
-  test.sqlite.exec(`CREATE TRIGGER fail_expense_line BEFORE INSERT ON ExpenseItem
+  test.sqlite.exec(`CREATE TRIGGER fail_expense BEFORE INSERT ON Expense
     BEGIN SELECT RAISE(ABORT, 'test write failure'); END;`);
   await expect(createExpense(db, "cook", { ...input, newCategoryName: "Unused" })).rejects.toThrow();
   expect(await db.select().from(expense)).toEqual([]);
@@ -130,27 +125,20 @@ it("validates names and enforces normalized uniqueness across concurrent writes"
   await expect(createExpenseCategory(db, "cook", "propane")).rejects.toMatchObject({ code: "name_taken" });
 });
 
-it("enforces assignment scope while retaining the category ID and label on historical items", async () => {
+it("enforces expense category ownership and retains archived category labels", async () => {
   const { db } = test;
   const custom = await createExpenseCategory(db, "cook", "Market fees");
   await db.insert(expense).values([
-    { id: "purchase", userId: "cook" },
-    { id: "other-purchase", userId: "other" },
-  ]).run();
-  await db.insert(expenseItem).values([
-    { id: "historical", expenseId: "purchase", sortOrder: 0, categoryId: custom.id },
-    { id: "unclassified", expenseId: "purchase", sortOrder: 1 },
-    { id: "other-line", expenseId: "other-purchase", sortOrder: 0, categoryId: "default-ingredients" },
+    { id: "purchase", userId: "cook", categoryId: custom.id },
+    { id: "other-purchase", userId: "other", categoryId: "default-ingredients" },
   ]).run();
 
   const unavailable = { cause: { message: "Expense category is unavailable" } };
-  await expect(db.insert(expenseItem).values({
-    expenseId: "other-purchase", sortOrder: 1, categoryId: custom.id,
+  await expect(db.insert(expense).values({
+    userId: "other", categoryId: custom.id,
   }).run()).rejects.toMatchObject(unavailable);
-  await expect(db.update(expenseItem).set({ categoryId: custom.id })
-    .where(eq(expenseItem.id, "other-line")).run()).rejects.toMatchObject(unavailable);
-  await expect(db.update(expenseItem).set({ expenseId: "other-purchase" })
-    .where(eq(expenseItem.id, "historical")).run()).rejects.toMatchObject(unavailable);
+  await expect(db.update(expense).set({ categoryId: custom.id })
+    .where(eq(expense.id, "other-purchase")).run()).rejects.toMatchObject(unavailable);
 
   await expect(renameExpenseCategory(db, "cook", custom.id, "Farm market fees")).resolves.toMatchObject({
     id: custom.id, name: "Farm market fees",
@@ -161,21 +149,14 @@ it("enforces assignment scope while retaining the category ID and label on histo
   expect(await listExpenseCategories(db, "cook", { includeArchived: true })).toContainEqual(archived);
   expect(await listExpenseCategories(db, "other", { includeArchived: true })).not.toContainEqual(archived);
   await expect(renameExpenseCategory(db, "cook", custom.id, "New label")).rejects.toMatchObject({ code: "not_found" });
-
-  await expect(db.insert(expenseItem).values({
-    expenseId: "purchase", sortOrder: 2, categoryId: custom.id,
+  await expect(db.insert(expense).values({
+    userId: "cook", categoryId: custom.id,
   }).run()).rejects.toMatchObject(unavailable);
-  await expect(db.update(expenseItem).set({ categoryId: custom.id })
-    .where(eq(expenseItem.id, "unclassified")).run()).rejects.toMatchObject(unavailable);
-  await db.update(expenseItem).set({ categoryId: custom.id, name: "Edited line" })
-    .where(eq(expenseItem.id, "historical")).run();
-  expect(await db.select({ id: expenseCategory.id, name: expenseCategory.name })
-    .from(expenseItem)
-    .innerJoin(expenseCategory, eq(expenseItem.categoryId, expenseCategory.id))
-    .where(eq(expenseItem.id, "historical")))
-    .toEqual([{ id: custom.id, name: "Farm market fees" }]);
+  expect(await getExpense(db, "cook", { id: "purchase" })).toMatchObject({
+    categoryId: custom.id, categoryName: "Farm market fees",
+  });
 
   await db.delete(user).where(eq(user.id, "cook")).run();
   expect(await db.select().from(expenseCategory).where(eq(expenseCategory.id, custom.id))).toEqual([]);
-  expect(await db.select().from(expenseItem)).toMatchObject([{ id: "other-line", categoryId: "default-ingredients" }]);
+  expect(await db.select().from(expense)).toMatchObject([{ id: "other-purchase", categoryId: "default-ingredients" }]);
 });

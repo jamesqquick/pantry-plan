@@ -26,10 +26,8 @@ beforeEach(async () => {
   runtime.env.DB = db.binding;
   db.sqlite.exec(`
     INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test');
-    INSERT INTO Expense (id, userId, merchant, purchaseDate, status, currency, transactionTotalMinor, businessTotalMinor)
-    VALUES ('purchase', 'cook', 'Market', '2026-12-01', 'confirmed', 'USD', 1200, 1200);
-    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, lineTotalMinor, isBusiness, allocatedTotalMinor)
-    VALUES ('line', 'purchase', 0, 'Flour', 1200, 1, 1200);
+    INSERT INTO Expense (id, userId, merchant, purchaseDate, status, currency, totalMinor, categoryId)
+    VALUES ('purchase', 'cook', 'Market', '2026-12-01', 'confirmed', 'USD', 1200, 'default-ingredients');
   `);
   astro = await AstroContainer.create();
   astro.addServerRenderer({

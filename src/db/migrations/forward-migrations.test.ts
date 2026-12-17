@@ -174,6 +174,63 @@ it("retains earlier expense records, categories, and assignment guards after the
   expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
 
+it("converts legacy itemized purchases to one total and first-item category while retaining receipts", () => {
+  const migration = "0030_expense_level_expenses.sql";
+  const db = databaseBefore(migration);
+  db.exec(`
+    INSERT INTO user (id, name, email) VALUES ('cook', 'Cook', 'cook@example.test');
+    INSERT INTO ExpenseCategory (id, userId, name, normalizedName) VALUES
+      ('first-category', 'cook', 'First category', 'first category'),
+      ('later-category', 'cook', 'Later category', 'later category');
+    INSERT INTO Expense
+      (id, userId, merchant, purchaseDate, notes, source, status, currency, transactionTotalMinor, businessTotalMinor)
+    VALUES
+      ('business-total', 'cook', 'Market', '2026-12-01', 'saved note', 'receipt', 'confirmed', 'USD', 2400, 1700),
+      ('fallback-total', 'cook', 'Mill', '2026-12-02', NULL, 'manual', 'confirmed', 'USD', 750, NULL);
+    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, categoryId, isBusiness, lineTotalMinor)
+    VALUES
+      ('first-line', 'business-total', 0, 'First item', 'first-category', 1, 1000),
+      ('later-line', 'business-total', 1, 'Later item', 'later-category', 0, 1400),
+      ('null-first-line', 'fallback-total', 0, 'First item', NULL, 0, 500),
+      ('later-categorized-line', 'fallback-total', 1, 'Later item', 'later-category', 1, 250);
+    INSERT INTO ExpenseReceipt (expenseId, storageKey, contentType, size)
+      VALUES ('business-total', 'expense-receipts/kept.pdf', 'application/pdf', 512);
+  `);
+
+  applyMigration(db, migration);
+
+  const purchases = db.prepare(`
+    SELECT id, merchant, purchaseDate, notes, status, currency, totalMinor, categoryId
+    FROM Expense ORDER BY id
+  `).all();
+  expect(purchases).toEqual([
+    {
+      id: "business-total", merchant: "Market", purchaseDate: "2026-12-01", notes: "saved note",
+      status: "confirmed", currency: "USD", totalMinor: 1700, categoryId: "first-category",
+    },
+    {
+      id: "fallback-total", merchant: "Mill", purchaseDate: "2026-12-02", notes: null,
+      status: "confirmed", currency: "USD", totalMinor: 750, categoryId: null,
+    },
+  ]);
+  expect(db.prepare("SELECT * FROM ExpenseReceipt").all()).toEqual([{
+    expenseId: "business-total", storageKey: "expense-receipts/kept.pdf",
+    contentType: "application/pdf", size: 512, createdAt: expect.any(Number),
+  }]);
+  expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ExpenseItem'").get())
+    .toBeUndefined();
+  const columns = db.prepare("PRAGMA table_info('Expense')").all().map((column) => column.name);
+  expect(columns).toContain("totalMinor");
+  expect(columns).toContain("categoryId");
+  expect(columns).not.toContain("businessTotalMinor");
+  expect(columns).not.toContain("transactionTotalMinor");
+  expect(columns).not.toContain("source");
+  expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  expect(() => db.exec(`
+    INSERT INTO Expense (id, userId, categoryId) VALUES ('foreign-category', 'cook', 'missing')
+  `)).toThrow(/Expense category is unavailable/);
+});
+
 it("lets the running Worker choose ChatGPT scopes without changing existing consent or orders", () => {
   const migration = "0019_mcp_order_requests.sql";
   const db = databaseBefore(migration);

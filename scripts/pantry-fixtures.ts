@@ -154,20 +154,15 @@ export function pantryFixtures(passwordHashes: readonly string[]) {
     }
 
     for (let i = 0; i < (index === 0 ? 25 : 4); i++) {
-      const [merchant, name, categoryId, price] = purchases[i % purchases.length]!;
+      const [merchant, , categoryId, price] = purchases[i % purchases.length]!;
       const quantity = 1 + i % 3;
       const totalMinor = price * quantity;
       const id = `${user.id}-expense-${i}`;
       add("Expense", {
         id, userId: user.id, merchant, purchaseDate: calendarDate(i + 1),
-        status: i % 3 === 0 ? "draft" : "confirmed", currency: "USD",
-        subtotalMinor: totalMinor, transactionTotalMinor: totalMinor, businessTotalMinor: totalMinor,
+        status: i % 3 === 0 ? "draft" : "confirmed", currency: "USD", categoryId,
+        totalMinor,
         revision: id, createdAt: dateAt(i + 1), updatedAt: dateAt(i + 1),
-      });
-      add("ExpenseItem", {
-        id: `${id}-item`, expenseId: id, sortOrder: 0, name, categoryId,
-        quantityMicros: quantity * 1_000_000, unitPriceMicros: price * 10_000,
-        lineTotalMinor: totalMinor, isBusiness: 1, allocatedTotalMinor: totalMinor,
       });
     }
     for (const [i, [recipeKey]] of recipes.slice(0, 3).entries()) {
