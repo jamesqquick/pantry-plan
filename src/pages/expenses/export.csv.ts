@@ -19,6 +19,15 @@ function errorResponse(status: number, message: string) {
   return new Response(message, { status, headers: privateHeaders });
 }
 
+function exportFilename(date = new Date()) {
+  const timestamp = date.toISOString()
+    .replaceAll("-", "")
+    .replaceAll(":", "")
+    .replace("T", "-")
+    .replace(".", "-");
+  return `quick-pantry-expenses-${timestamp}.csv`;
+}
+
 export const GET: APIRoute = async ({ locals, url }) => {
   if (!locals.user || !await hasExpenseAccess(locals)) return errorResponse(404, "Not found");
 
@@ -32,7 +41,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
     return new Response(csv, {
       headers: {
         ...privateHeaders,
-        "Content-Disposition": 'attachment; filename="quick-pantry-expenses.csv"',
+        "Content-Disposition": `attachment; filename="${exportFilename()}"`,
         "Content-Type": "text/csv; charset=utf-8",
       },
     });
