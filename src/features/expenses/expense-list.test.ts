@@ -8,6 +8,7 @@ import { currentMonthRange, parseExpenseListUrl } from "./expense-filters";
 import { createTestDb } from "@/test/d1";
 import ExpensesPage from "@/pages/expenses/index.astro";
 import ExpenseDetailPage from "@/pages/expenses/[id]/index.astro";
+import ExpenseEditPage from "@/pages/expenses/[id]/edit.astro";
 import { listExpenses } from "./expenses.server";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
@@ -64,15 +65,27 @@ function page(userId: string | null = "cook", id?: string, query = "") {
   });
 }
 
+function editPage(userId: string, id: string) {
+  return astro.renderToResponse(ExpenseEditPage, {
+    request: new Request(`https://quickpantry.app/expenses/${id}/edit`),
+    params: { id },
+    locals: {
+      user: { id: userId, email: `${userId}@example.test` },
+      session: null,
+    } as App.Locals,
+    partial: false,
+  });
+}
+
 function insertExpense(values: {
-  id: string; userId?: string; merchant?: string; date?: string; totalMinor?: number | null;
+  id: string; userId?: string; merchant?: string; date?: string | null; totalMinor?: number | null;
   status?: "draft" | "confirmed"; categoryId?: string | null; notes?: string | null;
 }) {
   const { id, userId = "cook", merchant = "Market", date, totalMinor = 1000, status = "confirmed", categoryId = null, notes = null } = values;
   db.sqlite.prepare(`
     INSERT INTO Expense (id, userId, merchant, purchaseDate, status, currency, totalMinor, categoryId, notes)
     VALUES (?, ?, ?, ?, ?, 'USD', ?, ?, ?)
-  `).run(id, userId, merchant, date ?? currentMonthRange().startDate, status, totalMinor, categoryId, notes);
+  `).run(id, userId, merchant, date === undefined ? currentMonthRange().startDate : date, status, totalMinor, categoryId, notes);
 }
 
 it("redirects signed-out visitors and offers manual entry when the list is empty", async () => {
@@ -128,6 +141,20 @@ it("renders purchase-level detail and hides records from other owners", async ()
   expect(html).toContain("Attach a receipt");
   expect(html).not.toContain("Items");
   expect((await page("other", "purchase")).status).toBe(404);
+});
+
+it("offers draft editing even when purchase details are incomplete", async () => {
+  insertExpense({ id: "incomplete-draft", merchant: "", date: null, totalMinor: null, status: "draft" });
+
+  const detail = await page("cook", "incomplete-draft");
+  const detailHtml = await detail.text();
+  expect(detailHtml).toContain('href="/expenses/incomplete-draft/edit"');
+  expect(detailHtml).toContain("Edit expense");
+
+  const edit = await editPage("cook", "incomplete-draft");
+  const editHtml = await edit.text();
+  expect(edit.status).toBe(200);
+  expect(editHtml).toContain("saving changes won’t confirm this expense");
 });
 
 it("applies current search, category, and date filters consistently", async () => {

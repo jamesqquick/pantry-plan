@@ -28,12 +28,12 @@ function notFound() {
   });
 }
 
-function redirectToExpense(id: string, result: string) {
+function redirectToExpense(id: string, result: string, returnTo: "detail" | "edit" = "detail") {
   return new Response(null, {
     status: 303,
     headers: {
       ...responseHeaders,
-      Location: `/expenses/${encodeURIComponent(id)}?${result}`,
+      Location: `/expenses/${encodeURIComponent(id)}${returnTo === "edit" ? "/edit" : ""}?${result}`,
     },
   });
 }
@@ -120,10 +120,11 @@ export const HEAD: APIRoute = async ({ params, locals }) => {
   }
 };
 
-export const POST: APIRoute = async ({ params, locals, request }) => {
+export const POST: APIRoute = async ({ params, locals, request, url }) => {
   const id = params.id;
   if (!id || !locals.user || !await hasExpenseAccess(locals)) return notFound();
 
+  const returnTo = url.searchParams.get("returnTo") === "edit" ? "edit" : "detail";
   const db = createDb(env.DB);
   try {
     if (!await canManage(locals, id)) return notFound();
@@ -136,19 +137,19 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
     const form = await boundedFormData(request);
     if (form.get("intent") === "remove") {
       await removeExpenseReceipt(db, locals.user.id, id);
-      return redirectToExpense(id, "receipt=removed");
+      return redirectToExpense(id, "receipt=removed", returnTo);
     }
-    if (form.get("intent") !== "upload") return redirectToExpense(id, "receiptError=invalid_file");
+    if (form.get("intent") !== "upload") return redirectToExpense(id, "receiptError=invalid_file", returnTo);
 
     const files = form.getAll("receipt");
     const [file] = files;
-    if (files.length !== 1 || !(file instanceof File)) return redirectToExpense(id, "receiptError=invalid_file");
+    if (files.length !== 1 || !(file instanceof File)) return redirectToExpense(id, "receiptError=invalid_file", returnTo);
     await uploadExpenseReceipt(db, env.EXPENSE_RECEIPTS, locals.user.id, id, file);
-    return redirectToExpense(id, "receipt=uploaded");
+    return redirectToExpense(id, "receipt=uploaded", returnTo);
   } catch (error) {
     if (error instanceof ExpenseReceiptError && error.code === "not_found") return notFound();
-    if (error instanceof ExpenseReceiptError) return redirectToExpense(id, `receiptError=${error.code}`);
-    if (error instanceof ReceiptRequestTooLargeError) return redirectToExpense(id, "receiptError=too_large");
+    if (error instanceof ExpenseReceiptError) return redirectToExpense(id, `receiptError=${error.code}`, returnTo);
+    if (error instanceof ReceiptRequestTooLargeError) return redirectToExpense(id, "receiptError=too_large", returnTo);
     console.error("Could not update private expense receipt");
     return new Response("Receipt update unavailable", { status: 503, headers: responseHeaders });
   }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { unstable_readConfig } from "wrangler";
 import { hashPassword } from "../src/lib/password.ts";
-import { fixtureUsers, pantryFixtures } from "./pantry-fixtures.ts";
+import { fixtureUsers, localExpenseReceiptFixtures, pantryFixtures } from "./pantry-fixtures.ts";
 import { PreviewDatabaseError, previewDatabaseName, requireIsolatedDatabaseId } from "./preview-database.mjs";
 
 class PantrySeedError extends Error {
@@ -104,12 +104,39 @@ async function seed() {
 
   const hashes = await Promise.all(fixtureUsers.map(() => hashPassword(password)));
   const tables = pantryFixtures(hashes);
+  if (target === "local") {
+    const receipts = localExpenseReceiptFixtures.map(({ filePath, ...receipt }) => ({
+      ...receipt,
+      size: readFileSync(filePath).byteLength,
+    }));
+    for (const { storageKey, contentType, filePath } of localExpenseReceiptFixtures) {
+      try {
+        execFileSync("wrangler", [
+          "r2", "object", "put", `quickpantry-expense-receipts/${storageKey}`,
+          "--local", "--persist-to", ".wrangler/state",
+          "--file", filePath, "--content-type", contentType, "--force",
+        ], { stdio: ["ignore", "pipe", "pipe"] });
+      } catch (error) {
+        const failure = error as NodeJS.ErrnoException & { status?: number; signal?: string };
+        const reason = failure.code ?? failure.signal ?? failure.status ?? "invalid response";
+        throw new PantrySeedError(`Local receipt fixture upload failed (${reason}).`);
+      }
+    }
+    tables.set("ExpenseReceipt", receipts);
+  }
   const statements = [];
   for (const [table, rows] of tables) {
     const columns = Object.keys(rows[0]!).map(key => `"${key}"`).join(", ");
+    const conflictClause = table === "ExpenseReceipt"
+      ? `ON CONFLICT("expenseId") DO UPDATE SET
+        "storageKey" = excluded."storageKey",
+        "contentType" = excluded."contentType",
+        "size" = excluded."size"
+        WHERE "ExpenseReceipt"."storageKey" = excluded."storageKey"`
+      : `ON CONFLICT("id") DO NOTHING`;
     for (let start = 0; start < rows.length; start += 25) {
       const values = rows.slice(start, start + 25).map(row => `(${Object.values(row).map(sqlValue).join(", ")})`).join(",\n");
-      statements.push(`INSERT INTO "${table}" (${columns}) VALUES ${values} ON CONFLICT(id) DO NOTHING`);
+      statements.push(`INSERT INTO "${table}" (${columns}) VALUES ${values} ${conflictClause}`);
     }
   }
   const results = await runBatch(statements);

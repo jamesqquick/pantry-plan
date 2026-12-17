@@ -47,6 +47,7 @@ function context(userId: string, request = new Request("https://quickpantry.app/
       user: { id: userId, email: `${userId}@example.test`, emailVerified: true, role: "USER" },
       session: null,
     } as App.Locals,
+    url: new URL(request.url),
     request,
   } as unknown as Parameters<typeof GET>[0];
 }
@@ -98,17 +99,29 @@ it("only lets the owner upload and serves an authorized attachment as a private 
   expect(receipt?.storageKey).toBeTruthy();
 });
 
+it("returns to the edit page after receipt uploads", async () => {
+  const request = new Request("https://quickpantry.app/expenses/purchase/receipt?returnTo=edit", {
+    method: "POST",
+    body: receiptForm(),
+  });
+
+  const response = await POST(context("cook", request));
+
+  expect(response.status).toBe(303);
+  expect(response.headers.get("Location")).toBe("/expenses/purchase/edit?receipt=uploaded");
+});
+
 it("removes the metadata reference before redirecting so access is revoked", async () => {
   await uploadExpenseReceipt(db.db, storage.bucket, "cook", "purchase", new File(["%PDF-1.7"], "r.pdf", {
     type: "application/pdf",
   }));
   const form = new FormData();
   form.set("intent", "remove");
-  const request = new Request("https://quickpantry.app/expenses/purchase/receipt", { method: "POST", body: form });
+  const request = new Request("https://quickpantry.app/expenses/purchase/receipt?returnTo=edit", { method: "POST", body: form });
 
   const response = await POST(context("cook", request));
 
-  expect(response.headers.get("Location")).toBe("/expenses/purchase?receipt=removed");
+  expect(response.headers.get("Location")).toBe("/expenses/purchase/edit?receipt=removed");
   expect(await getExpenseReceipt(db.db, "cook", "purchase")).toBeNull();
 });
 

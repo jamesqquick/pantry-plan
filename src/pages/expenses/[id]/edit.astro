@@ -4,9 +4,11 @@ import AppLayout from "@/layouts/AppLayout.astro";
 import PageHeader from "@/components/ui/PageHeader.astro";
 import PageBackLink from "@/components/ui/PageBackLink.astro";
 import { ManualExpenseForm } from "@/components/expenses/ManualExpenseForm";
+import ExpenseReceiptSection from "@/components/expenses/ExpenseReceiptSection.astro";
 import { createDb } from "@/db";
 import { expenseCategoryPickerOption, listExpenseCategories } from "@/features/expenses/expense-categories.server";
 import { canEditExpense, loadExpensePage } from "@/features/expenses/expense-pages.server";
+import { getExpenseReceipt } from "@/features/expenses/expense-receipts.server";
 
 export const prerender = false;
 const user = Astro.locals.user;
@@ -19,17 +21,23 @@ const detailUrl = `/expenses/${encodeURIComponent(expense.id)}`;
 if (!canEditExpense(expense)) return Astro.redirect(detailUrl);
 const categories = (await listExpenseCategories(db, user.id, { includeArchived: true }))
   .map(expenseCategoryPickerOption);
+const receipt = await getExpenseReceipt(db, user.id, expense.id);
 ---
 <AppLayout title="Edit expense | Quick Pantry">
   <div class="space-y-8">
     <PageHeader>
       <PageBackLink slot="eyebrow" href={detailUrl}>Back to expense</PageBackLink>
-      <h1 slot="content" class="font-display text-4xl tracking-tight sm:text-5xl">Edit expense</h1>
+      <div slot="content" class="space-y-2">
+        <h1 class="font-display text-4xl tracking-tight sm:text-5xl">Edit expense</h1>
+        {expense.status === "draft" && <p class="text-muted-foreground">Draft · saving changes won’t confirm this expense.</p>}
+      </div>
     </PageHeader>
     <ManualExpenseForm client:load categories={categories}
-      editing={{ id: expense.id, revision: expense.revision }}
+      editing={{ id: expense.id, revision: expense.revision, status: expense.status }}
       initialExpense={{ merchant: expense.merchant, purchaseDate: expense.purchaseDate, notes: expense.notes,
         categoryId: expense.categoryId, totalMinor: expense.totalMinor, currency: expense.currency }}
     />
+    <ExpenseReceiptSection expenseId={expense.id} receipt={receipt} returnTo="edit"
+      result={Astro.url.searchParams.get("receipt")} error={Astro.url.searchParams.get("receiptError")} />
   </div>
 </AppLayout>

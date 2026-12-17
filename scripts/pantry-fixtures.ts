@@ -40,6 +40,21 @@ export const fixtureUsers = [
   { id: "seed-cook", name: "Test Cook", email: "cook@example.test" },
 ];
 
+export const localExpenseReceiptFixtures = [
+  {
+    expenseId: "seed-baker-expense-0",
+    storageKey: "expense-receipts/test-fixtures/baker-mill-and-grain.pdf",
+    contentType: "application/pdf",
+    filePath: "scripts/fixtures/expense-receipts/baker-mill-and-grain.pdf",
+  },
+  {
+    expenseId: "seed-baker-expense-1",
+    storageKey: "expense-receipts/test-fixtures/baker-juniper-packaging.png",
+    contentType: "image/png",
+    filePath: "scripts/fixtures/expense-receipts/baker-juniper-packaging.png",
+  },
+] as const;
+
 const customerNames = [
   "Maple Street Café", "North Pier Books", "Juniper Studio", "Cedar Lane Co-op",
   "Silver Birch Market", "Riverbend Club", "Sunnybrook Garden", "Orchard House",

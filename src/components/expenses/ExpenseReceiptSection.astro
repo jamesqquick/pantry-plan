@@ -1,0 +1,66 @@
+---
+import { buttonClasses } from "@/components/ui/button-styles";
+
+interface Props {
+  expenseId: string;
+  receipt: { size: number } | null;
+  returnTo?: "detail" | "edit";
+  result?: string | null;
+  error?: string | null;
+}
+
+const {
+  expenseId,
+  receipt,
+  returnTo = "detail",
+  result,
+  error,
+} = Astro.props;
+const receiptAction = `/expenses/${encodeURIComponent(expenseId)}/receipt${returnTo === "edit" ? "?returnTo=edit" : ""}`;
+const receiptMessages: Record<string, string> = {
+  uploaded: "Receipt attached.",
+  removed: "Receipt removed.",
+};
+const receiptErrors: Record<string, string> = {
+  invalid_file: "Choose a valid JPEG, PNG, WebP, or PDF receipt.",
+  unsupported_type: "Receipt must be a JPEG, PNG, WebP, or PDF file.",
+  too_large: "Receipt must be 10 MiB or smaller.",
+  save_failed: "The receipt could not be saved. Your existing receipt was kept.",
+};
+const receiptMessage = result ? receiptMessages[result] : undefined;
+const receiptError = error ? receiptErrors[error] : undefined;
+---
+
+<section aria-labelledby="expense-receipt-heading" class="space-y-4 rounded-lg border border-border bg-card p-5">
+  <div class="space-y-1">
+    <h2 id="expense-receipt-heading" class="font-display text-xl">Receipt</h2>
+    <p class="text-sm text-muted-foreground">Receipts stay private to your account and aren’t scanned or used to change expense details.</p>
+  </div>
+  {receiptMessage && <p role="status" class="text-sm text-foreground">{receiptMessage}</p>}
+  {receiptError && <p role="alert" class="text-sm text-destructive">{receiptError}</p>}
+  {receipt && (
+    <p class="text-sm">
+      <a class="font-medium underline underline-offset-4" href={receiptAction}>Download attached receipt</a>
+      <span class="ml-2 text-muted-foreground">({Math.ceil(receipt.size / 1024)} KiB)</span>
+    </p>
+  )}
+  <form action={receiptAction} method="post" enctype="multipart/form-data" class="space-y-3">
+    <input type="hidden" name="intent" value="upload" />
+    <label for={`expense-receipt-file-${expenseId}`} class="block text-sm font-medium">
+      {receipt ? "Replace receipt" : "Attach a receipt"}
+    </label>
+    <input id={`expense-receipt-file-${expenseId}`} name="receipt" type="file" required
+      accept="image/jpeg,image/png,image/webp,application/pdf"
+      class="block min-h-11 w-full rounded-input border border-input bg-background px-3 py-2 text-sm" />
+    <p class="text-sm text-muted-foreground">JPEG, PNG, WebP, or PDF. Maximum size: 10 MiB.</p>
+    <button type="submit" class={buttonClasses({ variant: "secondary", className: "min-h-11" })}>
+      {receipt ? "Replace receipt" : "Upload receipt"}
+    </button>
+  </form>
+  {receipt && (
+    <form action={receiptAction} method="post">
+      <input type="hidden" name="intent" value="remove" />
+      <button type="submit" class={buttonClasses({ variant: "ghost", className: "min-h-11" })}>Remove receipt</button>
+    </form>
+  )}
+</section>
