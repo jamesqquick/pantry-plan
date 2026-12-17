@@ -36,8 +36,8 @@ const cookRecipes: readonly RecipeFixture[] = [
 ];
 
 export const fixtureUsers = [
-  { id: "seed-baker", name: "Test Baker", email: "baker@example.test" },
-  { id: "seed-cook", name: "Test Cook", email: "cook@example.test" },
+  { id: "seed-baker", name: "Test Baker", email: "test@test.com" },
+  { id: "seed-cook", name: "Test Cook", email: "test2@test.com" },
 ];
 
 export const localExpenseReceiptFixtures = [
