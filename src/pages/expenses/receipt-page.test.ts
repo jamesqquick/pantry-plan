@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/d1";
 import { FormSelect } from "@/components/ui/FormSelect";
 import ExpenseDetailPage from "./[id]/index.astro";
+import ExpenseEditPage from "./[id]/edit.astro";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
 vi.mock("cloudflare:workers", () => runtime);
@@ -77,4 +78,20 @@ it("offers private receipt upload, replacement, download, and removal controls",
   expect(attachedHtml).toContain('href="/expenses/purchase/receipt">Download attached receipt');
   expect(attachedHtml).toContain("Replace receipt");
   expect(attachedHtml).toContain("Remove receipt");
+
+  const editResponse = await astro.renderToResponse(ExpenseEditPage, {
+    request: new Request("https://quickpantry.app/expenses/purchase/edit"),
+    params: { id: "purchase" },
+    locals: {
+      user: { id: "cook", email: "cook@example.test" },
+      session: null,
+    } as App.Locals,
+    partial: false,
+  });
+  const editHtml = await editResponse.text();
+  expect(editResponse.status).toBe(200);
+  expect(editHtml).toContain('action="/expenses/purchase/receipt?returnTo=edit" method="post" enctype="multipart/form-data"');
+  expect(editHtml).toContain('href="/expenses/purchase/receipt?returnTo=edit">Download attached receipt');
+  expect(editHtml).toContain("Replace receipt");
+  expect(editHtml).toContain("Remove receipt");
 });

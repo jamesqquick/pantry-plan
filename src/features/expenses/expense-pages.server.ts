@@ -14,5 +14,5 @@ export async function loadExpensePage(db: Db, userId: string, id: string | undef
 }
 
 export function canEditExpense(expense: NonNullable<Awaited<ReturnType<typeof loadExpensePage>>>) {
-  return expense.status === "confirmed" && expense.currency === "USD" && expense.totalMinor !== null;
+  return expense.currency === "USD" && (expense.status === "draft" || expense.totalMinor !== null);
 }

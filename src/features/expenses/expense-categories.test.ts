@@ -44,7 +44,7 @@ it("saves categories on the expense, reuses normalized matches, and retries with
     ...purchase, ...saved, revision: current.revision, categoryId: "default-packaging", newCategoryName: undefined,
   });
   expect(await getExpense(db, "cook", saved)).toMatchObject({
-    categoryId: "default-packaging", categoryName: "Packaging",
+    categoryId: "default-packaging", categoryName: "Packaging", status: "confirmed",
   });
 
   await expect(editExpense(db, "cook", {
@@ -59,6 +59,38 @@ it("saves categories on the expense, reuses normalized matches, and retries with
   expect((await listExpenseCategories(db, "cook")).filter(({ userId }) => userId)).toMatchObject([
     { name: "Booth rental" }, { name: "Market fees" },
   ]);
+});
+
+it("allows incomplete drafts to be edited without confirming them", async () => {
+  const { db } = test;
+  const created = await createExpense(db, "cook", {
+    requestId: "incomplete-draft",
+    status: "draft",
+    currency: "USD",
+    merchant: null,
+    purchaseDate: null,
+    totalMinor: null,
+  });
+  const draft = await getExpense(db, "cook", created);
+
+  await editExpense(db, "cook", {
+    id: draft.id,
+    revision: draft.revision,
+    merchant: null,
+    purchaseDate: null,
+    currency: "USD",
+    totalMinor: null,
+    notes: "Still waiting for the receipt total",
+    categoryId: null,
+  });
+
+  expect(await getExpense(db, "cook", created)).toMatchObject({
+    status: "draft",
+    merchant: null,
+    purchaseDate: null,
+    totalMinor: null,
+    notes: "Still waiting for the receipt total",
+  });
 });
 
 it("rolls back a new category when the expense write fails and rejects archived names", async () => {

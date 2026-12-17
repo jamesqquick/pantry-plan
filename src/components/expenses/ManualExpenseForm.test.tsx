@@ -220,7 +220,7 @@ it("preserves edited purchase values on failure and opens the same expense after
   });
   render(<ManualExpenseForm categories={categories}
     initialExpense={{ merchant: "Mill", totalMinor: 1250, purchaseDate: "2026-12-01" }}
-    editing={{ id: "expense-1", revision: "old-revision" }}
+    editing={{ id: "expense-1", revision: "old-revision", status: "confirmed" }}
   />);
   fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
@@ -230,6 +230,37 @@ it("preserves edited purchase values on failure and opens the same expense after
   expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({
     id: "expense-1", revision: "old-revision",
     totalMinor: 1250, merchant: "Mill",
+  }));
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("saves incomplete draft edits without confirming the draft", async () => {
+  const edit = vi.mocked(actions.expenses.edit);
+  edit.mockResolvedValue({
+    data: { id: "draft-1", revision: "new-revision" }, error: undefined,
+  });
+  render(<ManualExpenseForm categories={categories}
+    initialExpense={{ merchant: null, purchaseDate: null, totalMinor: null, currency: "USD" }}
+    editing={{ id: "draft-1", revision: "old-revision", status: "draft" }}
+  />);
+
+  const merchant = screen.getByLabelText("Merchant");
+  const purchaseDate = screen.getByLabelText("Purchase date");
+  const total = screen.getByLabelText("Purchase total ($)");
+  expect(merchant).not.toHaveProperty("required", true);
+  expect(purchaseDate).not.toHaveProperty("required", true);
+  expect(total).not.toHaveProperty("required", true);
+  expect(purchaseDate).toHaveProperty("value", "");
+
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+  await waitFor(() => expect(softNavigate).toHaveBeenCalledWith("/expenses/draft-1"));
+  expect(edit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: "draft-1",
+    revision: "old-revision",
+    merchant: null,
+    purchaseDate: null,
+    totalMinor: null,
   }));
   expect(save).not.toHaveBeenCalled();
 });

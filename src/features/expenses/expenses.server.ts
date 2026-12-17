@@ -131,7 +131,13 @@ export async function createExpense(db: Db, userId: string, raw: unknown) {
 export async function editExpense(db: Db, userId: string, raw: unknown) {
   const input = expenseEditSchema.parse(raw);
   const { id, revision } = input;
-  const values = expenseValues(input, "confirmed");
+  const [current] = await db.select({
+    revision: expense.revision,
+    status: expense.status,
+  }).from(expense).where(ownedExpense(userId, id)).limit(1);
+  if (!current) throw new ExpenseError("not_found");
+  if (current.revision !== revision) throw new ExpenseError("stale");
+  const values = expenseValues(input, current.status);
   const currentRevision = exists(db.select({ id: expense.id }).from(expense)
     .where(and(ownedExpense(userId, id), eq(expense.revision, revision))));
   const category = input.newCategoryName
