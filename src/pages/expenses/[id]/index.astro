@@ -7,7 +7,7 @@ import PageBackLink from "@/components/ui/PageBackLink.astro";
 import { DeleteExpenseButton } from "@/components/expenses/DeleteExpenseButton";
 import { buttonClasses } from "@/components/ui/button-styles";
 import { createDb } from "@/db";
-import { getEditableExpenseLine, loadExpensePage } from "@/features/expenses/expense-pages.server";
+import { canEditExpense, loadExpensePage } from "@/features/expenses/expense-pages.server";
 import { getExpenseReceipt } from "@/features/expenses/expense-receipts.server";
 import { formatDollars } from "@/lib/money";
 
@@ -19,8 +19,8 @@ const expense = await loadExpensePage(createDb(env.DB), user.id, Astro.params.id
 if (!expense) return new Response("Expense not found", { status: 404, headers: Astro.response.headers });
 const receipt = await getExpenseReceipt(createDb(env.DB), user.id, expense.id);
 
-const title = (expense.lines.length === 1 && expense.lines[0]?.name) || expense.merchant || "Expense";
-const editable = getEditableExpenseLine(expense);
+const title = expense.merchant || "Expense";
+const editable = canEditExpense(expense);
 const date = expense.purchaseDate && new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" })
   .format(new Date(`${expense.purchaseDate}T00:00:00Z`));
 const receiptMessages: Record<string, string> = {
@@ -62,47 +62,17 @@ const receiptAction = `/expenses/${encodeURIComponent(expense.id)}/receipt`;
           <dt>Purchase date</dt>
           <dd>{date ? <time datetime={expense.purchaseDate!}>{date}</time> : "Not entered"}</dd>
         </div>
-        {expense.lines.length === 1 && (
-          <div class="expense-detail-row">
-            <dt>Category</dt>
-            <dd class="break-words">{expense.lines[0]?.categoryName ?? "Uncategorized"}</dd>
-          </div>
-        )}
-        {expense.source === "receipt" && (
-          <div class="expense-detail-row">
-            <dt>Source</dt>
-            <dd>Receipt</dd>
-          </div>
-        )}
+        <div class="expense-detail-row">
+          <dt>Category</dt>
+          <dd class="break-words">{expense.categoryName ?? "Uncategorized"}</dd>
+        </div>
         <div class="expense-detail-row expense-detail-total">
           <dt>Total</dt>
           <dd class="break-words text-xl font-bold tabular-nums text-card-foreground">
-            {expense.transactionTotalMinor === null ? "Pending" : formatDollars(expense.transactionTotalMinor)}
+            {expense.totalMinor === null ? "Pending" : formatDollars(expense.totalMinor)}
           </dd>
         </div>
-        {expense.businessTotalMinor !== null && expense.businessTotalMinor !== expense.transactionTotalMinor && (
-          <div class="expense-detail-row">
-            <dt>Business total</dt>
-            <dd class="break-words font-semibold tabular-nums">{formatDollars(expense.businessTotalMinor)}</dd>
-          </div>
-        )}
       </dl>
-      {!editable && expense.lines.length > 0 && (
-        <section class="space-y-3">
-          <h2 class="font-display text-xl">Items</h2>
-          <ul class="divide-y divide-border rounded-lg border border-border bg-card px-5">
-            {expense.lines.map((line) => (
-              <li class="flex flex-wrap justify-between gap-2 py-3">
-                <div>
-                  <p class="break-words font-medium">{line.name ?? "Unnamed item"}</p>
-                  <p class="text-sm text-muted-foreground">{line.categoryName ?? "Uncategorized"}{line.isBusiness === false && " · Personal"}</p>
-                </div>
-                <p>{line.lineTotalMinor === null ? "Pending" : formatDollars(line.lineTotalMinor)}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       <section aria-labelledby="expense-receipt-heading" class="space-y-4 rounded-lg border border-border bg-card p-5">
         <div class="space-y-1">
           <h2 id="expense-receipt-heading" class="font-display text-xl">Receipt</h2>

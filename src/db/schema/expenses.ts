@@ -2,7 +2,6 @@ import { isNull } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { cuidPk, createdAt, updatedAt } from "./_shared";
 import { user } from "./users";
-import type { ExpenseAdjustmentInput, ExpenseReportedTotalsInput } from "@/features/expenses/expense-totals";
 
 export const expense = sqliteTable(
   "Expense",
@@ -14,23 +13,19 @@ export const expense = sqliteTable(
     merchant: text("merchant"),
     /** Calendar date (YYYY-MM-DD), without a time zone. */
     purchaseDate: text("purchaseDate"),
+    categoryId: text("categoryId").references(() => expenseCategory.id),
     notes: text("notes"),
-    source: text("source", { enum: ["manual", "receipt"] }).notNull().default("manual"),
     status: text("status", { enum: ["draft", "confirmed"] }).notNull().default("draft"),
     currency: text("currency"),
-    subtotalMinor: integer("subtotalMinor"),
-    taxMinor: integer("taxMinor"),
-    discountMinor: integer("discountMinor"),
-    feesMinor: integer("feesMinor"),
-    transactionTotalMinor: integer("transactionTotalMinor"),
-    businessTotalMinor: integer("businessTotalMinor"),
+    totalMinor: integer("totalMinor"),
     revision: text("revision").notNull().default(""),
-    sharedAdjustments: text("sharedAdjustments", { mode: "json" }).$type<ExpenseAdjustmentInput>(),
-    reportedTotals: text("reportedTotals", { mode: "json" }).$type<ExpenseReportedTotalsInput>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("Expense_userId_purchaseDate_idx").on(t.userId, t.purchaseDate)]
+  (t) => [
+    index("Expense_userId_purchaseDate_idx").on(t.userId, t.purchaseDate),
+    index("Expense_categoryId_idx").on(t.categoryId),
+  ]
 );
 
 export const expenseCreateRequest = sqliteTable(
@@ -63,37 +58,6 @@ export const expenseCategory = sqliteTable(
   ]
 );
 
-export const expenseItem = sqliteTable(
-  "ExpenseItem",
-  {
-    id: cuidPk(),
-    // Items inherit ownership from their parent expense.
-    expenseId: text("expenseId")
-      .notNull()
-      .references(() => expense.id, { onDelete: "cascade" }),
-    categoryId: text("categoryId").references(() => expenseCategory.id),
-    sortOrder: integer("sortOrder").notNull(),
-    name: text("name"),
-    /** Quantity in millionths of the line's unit. */
-    quantityMicros: integer("quantityMicros"),
-    unit: text("unit"),
-    /** Unit price in millionths of the expense currency's major unit. */
-    unitPriceMicros: integer("unitPriceMicros"),
-    lineTotalMinor: integer("lineTotalMinor"),
-    reportedLineTotalMinor: integer("reportedLineTotalMinor"),
-    isBusiness: integer("isBusiness", { mode: "boolean" }),
-    adjustments: text("adjustments", { mode: "json" }).$type<ExpenseAdjustmentInput>(),
-    allocatedTotalMinor: integer("allocatedTotalMinor"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    index("ExpenseItem_expenseId_sortOrder_idx").on(t.expenseId, t.sortOrder),
-    index("ExpenseItem_expenseId_categoryId_idx").on(t.expenseId, t.categoryId),
-    index("ExpenseItem_categoryId_idx").on(t.categoryId),
-  ]
-);
-
 export const expenseReceipt = sqliteTable("ExpenseReceipt", {
   expenseId: text("expenseId")
     .primaryKey()
@@ -116,4 +80,3 @@ export const expenseReceiptSweep = sqliteTable("ExpenseReceiptSweep", {
 
 export type Expense = typeof expense.$inferSelect;
 export type ExpenseCategory = typeof expenseCategory.$inferSelect;
-export type ExpenseItem = typeof expenseItem.$inferSelect;
