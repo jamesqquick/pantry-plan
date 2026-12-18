@@ -30,7 +30,7 @@ const rows = await db
   .limit(1);
 
 if (rows.length === 0) {
-  return new Response("Ingredient not found", { status: 404 });
+  return new Response(null, { status: 404 });
 }
 const ing = rows[0]!;
 

@@ -16,7 +16,6 @@ export const prerender = false;
 const slug = ["GET", "HEAD"].includes(Astro.request.method)
   ? await canReadPublicRecipe(Astro.params.slug, env.FLAGS)
   : null;
-// Keep a body on the 404 so Astro does not substitute the app's error page.
 const isSignedIn = Boolean(Astro.locals.session);
 if (!slug) return recipeReadNotFound({ page: true });
 const authUrl = new URL(env.AUTH_URL);

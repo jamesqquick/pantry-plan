@@ -20,7 +20,7 @@ const db = createDb(env.DB);
 // Load order.
 const record = await getOrderWithCustomer(db, user.id, id);
 if (!record) {
-  return new Response("Order not found", { status: 404 });
+  return new Response(null, { status: 404 });
 }
 const { order: o, customer } = record;
 

@@ -12,7 +12,7 @@ const { id } = Astro.params;
 if (!id) return Astro.redirect("/materials");
 const [saved] = await createDb(env.DB).select().from(material)
   .where(and(eq(material.id, id), eq(material.userId, Astro.locals.user!.id))).limit(1);
-if (!saved) return new Response("Material not found", { status: 404 });
+if (!saved) return new Response(null, { status: 404 });
 ---
 <AppLayout title={`Edit ${saved.name} — Quick Pantry`}>
   <div class="space-y-8">

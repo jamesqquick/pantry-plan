@@ -38,7 +38,7 @@ const recipeRows = await db
   .limit(1);
 
 if (recipeRows.length === 0) {
-  return new Response("Recipe not found", { status: 404 });
+  return new Response(null, { status: 404 });
 }
 const r = recipeRows[0]!;
 const imageUrl = ownerRecipeImageUrl(r);

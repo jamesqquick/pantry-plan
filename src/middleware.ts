@@ -1,6 +1,7 @@
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
 import { getSessionCookie } from "better-auth/cookies";
+import { pageRoutes } from "virtual:page-routes";
 import { createAuth } from "@/lib/auth";
 import { isForbiddenCrossOriginRequest } from "@/lib/request-origin";
 import { DatabaseBudget, withDatabaseBudget } from "@/lib/database-timeout";
@@ -67,7 +68,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     pathname === "/meal-plan" || pathname.startsWith("/meal-plan/") ||
     context.routePattern === "/meal-plan" || context.routePattern === "/meal-plan/[weekStart]"
   )) {
-    return new Response("Not found", { status: 404 });
+    return new Response(null, { status: 404 });
   }
   // MCP and OAuth discovery authenticate independently of browser sessions.
   if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) return next();
@@ -117,11 +118,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
         );
       }
 
-      const isExpensePage = [pathname, context.routePattern].some((path) =>
+      const isExpenseRoute = [pathname, context.routePattern].some((path) =>
         path === "/expenses" || path?.startsWith("/expenses/"),
       );
-      if (isExpensePage && !await hasExpenseAccess(context.locals)) {
-        return new Response("Not found", { status: 404, headers: { "Cache-Control": "private, no-store" } });
+      if (isExpenseRoute && !await hasExpenseAccess(context.locals)) {
+        // Astro renders the custom error page for an empty 404 response.
+        const body = pageRoutes.has(context.routePattern) ? null : "Not found";
+        return new Response(body, { status: 404, headers: { "Cache-Control": "private, no-store" } });
       }
 
       // Astro may turn a page exception into its own 500 response before next() settles.

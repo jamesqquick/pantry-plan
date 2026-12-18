@@ -4,6 +4,10 @@ import react from "@astrojs/react";
 import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
 
+const pageRoutesModule = "virtual:page-routes";
+const resolvedPageRoutesModule = `\0${pageRoutesModule}`;
+let pageRoutePatterns = /** @type {string[]} */ ([]);
+
 // https://astro.build/config
 export default defineConfig({
   output: "server",
@@ -26,7 +30,17 @@ export default defineConfig({
     checkOrigin: false,
     actionBodySizeLimit: 5 * 1024 * 1024, // 5 MB
   },
-  integrations: [react()],
+  integrations: [
+    react(),
+    {
+      name: "page-routes",
+      hooks: {
+        "astro:routes:resolved": ({ routes }) => {
+          pageRoutePatterns = routes.filter(({ type }) => type === "page").map(({ pattern }) => pattern);
+        },
+      },
+    },
+  ],
   fonts: [
     {
       provider: fontProviders.google(),
@@ -47,7 +61,20 @@ export default defineConfig({
     },
   ],
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      {
+        name: "page-routes",
+        resolveId(id) {
+          if (id === pageRoutesModule) return resolvedPageRoutesModule;
+        },
+        load(id) {
+          if (id === resolvedPageRoutesModule) {
+            return `export const pageRoutes = new Set(${JSON.stringify(pageRoutePatterns)});`;
+          }
+        },
+      },
+    ],
     resolve: {
       alias: {
         "@": "/src",
