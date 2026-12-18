@@ -37,21 +37,6 @@ function findDatabase(name, env) {
   return databases[0];
 }
 
-function hasMigrationChanges() {
-  const base = "refs/remotes/preview-base/main";
-  const shallow = execFileSync("git", ["rev-parse", "--is-shallow-repository"], { encoding: "utf8" }).trim() === "true";
-  execFileSync("git", [
-    "fetch", "--no-tags", ...(shallow ? ["--unshallow"] : []),
-    repository, `+refs/heads/main:${base}`, `refs/heads/${branch}`,
-  ], { stdio: "inherit" });
-  const diff = spawnSync("git", ["diff", "--quiet", `${base}...HEAD`, "--", migrationDirectory], {
-    stdio: "inherit",
-  });
-  if (diff.status === 0) return false;
-  if (diff.status === 1) return true;
-  throw new PreviewDatabaseError("Could not compare the branch migrations with main.");
-}
-
 function findPreview() {
   const perPage = 50;
   for (let page = 1; ; page++) {
@@ -64,25 +49,18 @@ function findPreview() {
 function deploy(name) {
   const { PREVIEW_D1_API_TOKEN: token, SEED_TEST_PASSWORD: seedPassword, ...buildEnv } = process.env;
   if (!token) throw new PreviewDatabaseError("Set PREVIEW_D1_API_TOKEN in the Workers Builds Preview environment.");
+  if (!seedPassword || seedPassword.length < 8 || seedPassword.length > 128) {
+    throw new PreviewDatabaseError("Set SEED_TEST_PASSWORD in the Workers Builds Preview environment to a test-only password of 8–128 characters.");
+  }
   const origin = execFileSync(process.execPath, ["scripts/preview-origin.mjs"], { encoding: "utf8" }).trim();
   requireCurrentBranch();
 
-  const deployEnv = { ...buildEnv, PREVIEW_AUTH_URL: origin };
-  delete deployEnv.PREVIEW_D1_REQUIRED;
-  delete deployEnv.PREVIEW_D1_DATABASE_ID;
-
   const d1Env = { ...buildEnv, CLOUDFLARE_API_TOKEN: token };
+  console.log(`Looking up branch Preview D1: ${name}.`);
   let database = findDatabase(name, d1Env);
-  if (!database && process.env.PREVIEW_ISOLATE_D1 !== "true" && !hasMigrationChanges()) {
-    requireCurrentBranch();
-    console.log("Using shared Preview D1.");
-    execFileSync("pnpm", ["run", "deploy:preview"], { env: deployEnv, stdio: "inherit" });
-    return;
-  }
-
-  if (!seedPassword) throw new PreviewDatabaseError("Set SEED_TEST_PASSWORD in the Workers Builds Preview environment.");
   requireCurrentBranch();
   if (!database) {
+    console.log(`Creating branch Preview D1: ${name}.`);
     try {
       database = cf(["d1", "create", "--name", name], d1Env);
     } catch (error) {
@@ -109,9 +87,10 @@ function deploy(name) {
   });
 
   requireCurrentBranch();
-  deployEnv.PREVIEW_D1_REQUIRED = "true";
-  deployEnv.PREVIEW_D1_DATABASE_ID = id;
-  execFileSync("pnpm", ["run", "deploy:preview"], { env: deployEnv, stdio: "inherit" });
+  execFileSync("pnpm", ["run", "deploy:preview"], {
+    env: { ...buildEnv, PREVIEW_AUTH_URL: origin, PREVIEW_D1_DATABASE_ID: id },
+    stdio: "inherit",
+  });
 }
 
 function cleanup(name) {

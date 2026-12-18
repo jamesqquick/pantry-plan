@@ -15,7 +15,7 @@ The main checkout is the primary checkout shown first by `git worktree list`. Th
 ## After merging a PR
 
 - Confirm the PR merged. In the primary checkout, verify you're on `main` and run `git pull --ff-only origin main`. If local changes or diverging history block the pull, preserve the changes and report the blocker.
-- Run `pnpm db:migrate:local` if migrations are pending and verify the app can read the database. Follow the Preview D1 section for shared Preview updates. If production needs a migration before automatic deploy, agree on the sequence before merging.
+- Run `pnpm db:migrate:local` if migrations are pending and verify the app can read the database. If production needs a migration before automatic deploy, agree on the sequence before merging.
 - Preserve useful worktree test data as described below. If `main` can't be updated, keep the worktree or save a targeted fixture export.
 - Remove the clean worktree and delete the merged local branch. Verify both are gone, and report sync status, migrations run, and any blockers.
 
@@ -28,4 +28,4 @@ The main checkout is the primary checkout shown first by `git worktree list`. Th
 ## Preview D1
 
 - For PRs that change the schema or need new test data, record the Preview D1 follow-up in the PR description.
-- Test unmerged migrations in a dedicated Preview database. After merge, apply migrations from updated `main` to shared Preview D1 and add only the synthetic test records needed to verify the feature. Follow the [Worker Previews guide](README.md#worker-previews).
+- Verify migrations and fixtures in the branch's isolated database. Follow the [Worker Previews guide](README.md#worker-previews).

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { bindings, defineConfig } from "cf/config";
-import { productionDatabaseId, requireIsolatedDatabaseId, sharedPreviewDatabaseId } from "./scripts/preview-database.mjs";
+import { productionDatabaseId, requireIsolatedDatabaseId } from "./scripts/preview-database.mjs";
 
 export default defineConfig((ctx) => {
 	if (ctx.isPreview) {
@@ -9,10 +9,7 @@ export default defineConfig((ctx) => {
 		if (!previewAuthUrl) {
 			throw new Error("PREVIEW_AUTH_URL must be the stable Worker Preview origin.");
 		}
-		const databaseId = process.env.PREVIEW_D1_DATABASE_ID;
-		const previewDatabaseId = process.env.PREVIEW_D1_REQUIRED === "true" || databaseId !== undefined
-			? requireIsolatedDatabaseId(databaseId)
-			: undefined;
+		const previewDatabaseId = requireIsolatedDatabaseId(process.env.PREVIEW_D1_DATABASE_ID);
 
 		return {
 			accountId: "4426cbeacb457b1ca1b865d6c36ced0d",
@@ -37,10 +34,7 @@ export default defineConfig((ctx) => {
 				},
 				env: {
 					AUTH_URL: bindings.text(previewAuthUrl),
-					DB: previewDatabaseId ? bindings.d1({ id: previewDatabaseId }) : bindings.d1({
-						name: "pantry-plan-chatgpt-preview",
-						id: sharedPreviewDatabaseId,
-					}),
+					DB: bindings.d1({ id: previewDatabaseId }),
 					SESSION: bindings.kv({
 						id: "6ab671e2da2d452d85eb1d83ce28dcd0",
 					}),
