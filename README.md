@@ -365,76 +365,52 @@ specific deployment, sign-in and registration redirect to the stable branch URL.
 If auto-delete is enabled for a Preview, deleting the Git branch also removes
 its Preview.
 
-Branches created before this setup need the Preview configuration and
-`scripts/preview-origin.mjs` from `main` before their next Preview build.
-
 Previews are public. Use only synthetic recipes, photos, and test accounts with
-unique passwords. Previews share non-production KV and R2. The Preview deploy
-command determines whether D1 is shared or isolated by branch. Sign in
-with email and password. Google sign-in and password-reset email aren't
-configured, and recipe search uses D1 title matching.
+unique passwords. Previews share non-production KV and R2, and each branch gets
+its own D1 database. Sign in with email and password. Google sign-in and
+password-reset email aren't configured, and recipe search uses D1 title matching.
 
 #### One-time setup
 
-1. Confirm that the Preview D1, KV, and R2 resources in `cloudflare.config.ts` exist
-   and contain test data only. Apply the base branch's migrations to the
-   shared Preview D1 database with `pnpm db:migrate:preview`, then run
-   `pnpm db:backfill-recipe-search preview`.
+1. Confirm that the Preview KV and R2 resources in `cloudflare.config.ts` exist
+   and contain test data only.
 2. In `pantry-plan`'s **Previews Base** runtime settings, set a Preview-only
    `AUTH_SECRET`. Check that Previews Base has no production bindings or
-   credentials. Existing Previews may need the secret set individually.
+   credentials. Existing Previews may need the secret set individually. In
+   the Preview build environment, set `PREVIEW_D1_API_TOKEN` to a token with
+   D1 Write access scoped to this Cloudflare account, and `SEED_TEST_PASSWORD`
+   to a test-only password of 8–128 characters. Enable these builds only for
+   trusted branches. Workers Builds uses its own token to deploy the Worker.
 3. Once the repo changes are on GitHub, open **Settings → Build** for
    `pantry-plan`. If it still uses legacy branch previews, switch it to
    [Worker Previews](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/#existing-workers-connected-to-builds).
-   Enable Preview Builds. Both deploy scripts run the Astro build and pass
-   its output to `cf` with `--prebuilt`. Leave the separate build commands
-   blank.
+   Enable Preview Builds and leave the separate build commands blank.
 
    | Setting | Command |
    | --- | --- |
    | Production deploy command | `pnpm run deploy` |
-   | Preview command | `pnpm run deploy:preview` |
+   | Preview command | `pnpm run deploy:preview:ci` |
 
-   The Preview script derives `PREVIEW_AUTH_URL` from `WORKERS_CI_BRANCH`
-   before Astro builds. Set `PREVIEW_AUTH_URL` explicitly for manual deploys.
+   Existing Previews have their own build settings. Update the command and
+   secrets on those Previews after their branches include the changes from `main`.
 
-4. Open a test PR. Follow the Cloudflare comment to sign in and save a test
-   recipe. Push another commit and verify that the same branch URL serves the
-   update. Keep the normalized branch name short enough to fit with
-   `-pantry-plan` in a 63-character DNS label.
+4. Open a test PR without migration changes. Check that the build creates a
+   branch database and seeds it. Follow the Cloudflare comment to sign in and
+   save a test recipe. Push another commit and verify the same database, URL,
+   and recipe are still there. Keep the normalized branch name short enough
+   to fit with `-pantry-plan` in a 63-character DNS label.
 
 #### Isolating D1 by branch
 
-With `pnpm run deploy:preview:ci` as the Cloudflare Workers Builds **Preview
-command**, branches use shared Preview D1 by default. The command creates a
-database named `pantry-plan-prv-<branch-prefix>-<hash>` if the branch changes
-`src/db/migrations/` since it diverged from `main`, or if its Preview build
-settings set `PREVIEW_ISOLATE_D1=true`. Isolated Preview builds apply
-migrations and seed missing fixtures before deploying. Each branch keeps its
-database, test data, and Preview URL across pushes. Shared Preview builds
-skip seeding.
+The first build creates a branch database named
+`pantry-plan-prv-<branch-prefix>-<hash>`. Every build applies pending migrations
+and seeds fixtures before deploying. If either step fails, deployment stops.
+Each branch keeps its database, test data, and Preview URL across pushes.
 
-To pilot the command:
-
-1. Set a secret named `PREVIEW_D1_API_TOKEN` in the Workers Builds Preview
-   environment. Use an account-scoped D1 Write token. The existing Workers
-   Builds token still deploys the Worker. Only enable the command for branches
-   trusted to use account-level credentials.
-2. Set the Preview command on two existing pilot Previews to
-   `pnpm run deploy:preview:ci`. Existing Previews have their own build
-   settings, so set the secret on each pilot Preview too. Keep the Preview
-   Base and production commands as they are during the pilot.
-3. Start with two branches without migration changes. Verify both use shared
-   D1. Set `PREVIEW_ISOLATE_D1=true` on one and add a migration on the other.
-   Verify they get different D1 UUIDs and cannot see each other's test data.
-   Push an update and check that the first Preview keeps its UUID, URL, and
-   recipe. Check that a failed migration prevents deployment.
-4. Set the GitHub Actions secret `PREVIEW_CLEANUP_API_TOKEN` before merging the
-   cleanup workflow. Use a [user-owned Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/#create-an-api-token)
-   scoped to this account, with D1 Edit, Workers Scripts Edit, and access to
-   read Workers Builds Configuration. Once the workflow is on `main`, delete
-   a pilot branch after its build stops and verify that only its Preview and
-   D1 database disappear.
+Set the GitHub Actions secret `PREVIEW_CLEANUP_API_TOKEN` to a
+[user-owned Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/#create-an-api-token)
+scoped to this account, with D1 Edit, Workers Scripts Edit, and access to read
+Workers Builds Configuration.
 
 The **Clean up branch Preview D1** workflow runs when a branch is deleted and
 uses code from the default branch. It checks that the branch is gone and
@@ -444,37 +420,22 @@ database. Rerun a failed cleanup after its build finishes, or use **Run
 workflow** on the default branch with the deleted branch name. Closing a PR
 without deleting its branch keeps its Preview data.
 
-After the pilot, set the new command and secret in Preview Base for new
-trusted branches. Update existing Previews individually once their branches
-have the script. Existing data in shared Preview D1 stays there.
-
-#### Testing a PR with D1 migrations on the shared Preview route
-
-The shared Preview command does not apply remote migrations. Test migrations
-locally first. For a PR that changes the schema, use a dedicated test D1
-database. Temporarily point the Preview `DB` in `cloudflare.config.ts` and
-`PREVIEW_DB` in `wrangler.preview-migrations.jsonc` at that database, then run
-`pnpm db:migrate:preview` and `pnpm db:backfill-recipe-search preview` before
-deploying. Remove the temporary binding changes before merging and clean up
-the dedicated database separately after review. After merge, apply migrations
-from updated `main` to shared Preview D1 and run any required backfills.
-
 #### Updating Preview test data
 
 To seed an existing isolated Preview outside a build, run
 `pnpm db:seed preview <branch>` with a D1 Edit token and the Preview seed
 secret in your environment.
 
-Record needed test data in the PR description. If the PR uses a dedicated
-Preview database, add test records there first. After merge, add only the
-synthetic records needed to verify the feature to shared Preview D1 under the
-appropriate Preview test account, and preserve existing data used by other
-branches.
+Record needed test data in the PR description. Add synthetic test records to
+the branch's Preview database under the appropriate Preview test account.
 
-For a manual Preview, pass its stable origin, for example:
+To redeploy a Preview manually, use its existing branch database ID and stable
+origin. This command only deploys the Worker:
 
 ```bash
-PREVIEW_AUTH_URL=https://my-test-pantry-plan.jamesqquick.workers.dev pnpm deploy:preview --preview-name my-test
+PREVIEW_D1_DATABASE_ID="<branch-d1-uuid>" \
+  PREVIEW_AUTH_URL=https://my-test-pantry-plan.jamesqquick.workers.dev \
+  pnpm deploy:preview --preview-name my-test
 ```
 
 For manual deploys, configure a Preview-only `AUTH_SECRET` in the Previews Base
