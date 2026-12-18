@@ -1,14 +1,17 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
+import { currentMonthRange } from "@/features/expenses/expense-filters";
 import { Button } from "./Button";
 import { Input } from "./Input";
 
 interface DateRangePickerProps {
   startDate?: string;
   endDate?: string;
+  allTime?: boolean;
+  implicitDefaultMonth?: boolean;
 }
 
 const subscribe = () => () => {};
@@ -26,16 +29,40 @@ function dateValue(date: Date | undefined) {
   return `${year}-${month}-${day}`;
 }
 
-export function DateRangePicker({ startDate = "", endDate = "" }: DateRangePickerProps) {
+export function DateRangePicker({
+  startDate = "",
+  endDate = "",
+  allTime: allTimeProp = false,
+  implicitDefaultMonth = false,
+}: DateRangePickerProps) {
   const [start, setStart] = useState(startDate);
   const [end, setEnd] = useState(endDate);
+  const [allTime, setAllTime] = useState(allTimeProp);
   const enhanced = useSyncExternalStore(subscribe, () => true, () => false);
   const from = localDate(start);
   const to = localDate(end);
   let summary = "Any date";
-  if (from && to) summary = dateFormat.formatRange(from, to);
+  if (allTime) summary = "All time";
+  else if (from && to) summary = dateFormat.formatRange(from, to);
   else if (from) summary = `From ${dateFormat.format(from)}`;
   else if (to) summary = `Through ${dateFormat.format(to)}`;
+
+  useEffect(() => {
+    if (!implicitDefaultMonth || allTimeProp) return;
+    const url = new URL(window.location.href);
+    const range = currentMonthRange();
+    url.searchParams.set("startDate", range.startDate);
+    url.searchParams.set("endDate", range.endDate);
+    url.searchParams.delete("allTime");
+    window.location.replace(url);
+  }, [allTimeProp, implicitDefaultMonth]);
+
+  function chooseThisMonth() {
+    const range = currentMonthRange();
+    setStart(range.startDate);
+    setEnd(range.endDate);
+    setAllTime(false);
+  }
 
   const dateFields = (
     <div className="grid grid-cols-2 gap-2">
@@ -46,6 +73,7 @@ export function DateRangePicker({ startDate = "", endDate = "" }: DateRangePicke
             if (event.currentTarget.validity.rangeOverflow) return;
             const value = event.currentTarget.value;
             setStart(value);
+            setAllTime(false);
             if (value && end && end < value) setEnd("");
           }} />
       </label>
@@ -54,19 +82,33 @@ export function DateRangePicker({ startDate = "", endDate = "" }: DateRangePicke
         <Input type="date" name={enhanced ? undefined : "endDate"} value={end} min={enhanced && start ? start : undefined}
           max="9999-12-31" className="min-h-11 min-w-0 px-2"
           onChange={(event) => {
-            if (event.currentTarget.validity.valid) setEnd(event.currentTarget.value);
+            if (event.currentTarget.validity.valid) {
+              setEnd(event.currentTarget.value);
+              setAllTime(false);
+            }
           }} />
       </label>
     </div>
   );
 
-  if (!enhanced) return dateFields;
+  if (!enhanced) {
+    return (
+      <div className="space-y-2">
+        {dateFields}
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" name="allTime" value="1" checked={allTime} onChange={(event) => setAllTime(event.currentTarget.checked)} />
+          All time
+        </label>
+      </div>
+    );
+  }
 
   return (
     <div className="min-w-0 space-y-1">
       <span className="block text-sm font-medium">Date range</span>
-      <input type="hidden" name="startDate" value={start} />
-      <input type="hidden" name="endDate" value={end} />
+      <input type="hidden" name="startDate" value={allTime ? "" : start} />
+      <input type="hidden" name="endDate" value={allTime ? "" : end} />
+      <input type="hidden" name="allTime" value={allTime ? "1" : ""} />
       <Popover.Root>
         <Popover.Trigger asChild>
           <button
@@ -92,20 +134,24 @@ export function DateRangePicker({ startDate = "", endDate = "" }: DateRangePicke
             <DayPicker
               mode="range"
               resetOnSelect
-              defaultMonth={from ?? to}
+              defaultMonth={from ?? to ?? new Date()}
               selected={from ? { from, to } : undefined}
               onSelect={(range) => {
                 setStart(dateValue(range?.from));
                 setEnd(dateValue(range?.to));
+                setAllTime(false);
               }}
               className="mx-auto w-fit text-sm [--rdp-accent-background-color:var(--accent)] [--rdp-accent-color:var(--primary)] [--rdp-day-width:clamp(32px,10vw,40px)] [--rdp-day-height:40px] [--rdp-day_button-width:var(--rdp-day-width)] [--rdp-day_button-height:var(--rdp-day-height)] [--rdp-range_start-color:var(--primary-foreground)] [--rdp-range_end-color:var(--primary-foreground)]"
             />
-            <div className="flex justify-end gap-2">
-              {(start || end) && (
-                <Button variant="outline" size="sm" onClick={() => { setStart(""); setEnd(""); }}>
-                  Clear dates
-                </Button>
-              )}
+            <div className="flex flex-wrap justify-between gap-2">
+              <Button variant={allTime ? "secondary" : "outline"} size="sm" onClick={() => {
+                setStart("");
+                setEnd("");
+                setAllTime(true);
+              }} aria-pressed={allTime}>
+                All time
+              </Button>
+              <Button variant="outline" size="sm" onClick={chooseThisMonth}>This month</Button>
               <Popover.Close asChild><Button variant="secondary" size="sm">Done</Button></Popover.Close>
             </div>
           </Popover.Content>

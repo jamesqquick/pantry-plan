@@ -6,9 +6,11 @@ import PageHeader from "@/components/ui/PageHeader.astro";
 import ExpenseFilters from "@/components/expenses/ExpenseFilters.astro";
 import { buttonClasses } from "@/components/ui/button-styles";
 import { createDb } from "@/db";
-import { listExpenses } from "@/features/expenses/expenses.server";
+import { getExpenseSummary, listExpenses } from "@/features/expenses/expenses.server";
 import { listExpenseCategories } from "@/features/expenses/expense-categories.server";
-import { expenseListHref, expenseMaxPage, expensePageSize, parseExpenseListUrl } from "@/features/expenses/expense-filters";
+import {
+  currentMonthRange, expenseListHref, expenseMaxPage, expensePageSize, parseExpenseListUrl,
+} from "@/features/expenses/expense-filters";
 import { formatDollars } from "@/lib/money";
 
 export const prerender = false;
@@ -19,20 +21,27 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
 
 const filters = parseExpenseListUrl(Astro.url.searchParams);
-const { page, ...criteria } = filters;
-const pageHref = (number: number) => expenseListHref(filters, number);
-const exportHref = `/expenses/export.csv${new URL(expenseListHref(filters, 1), Astro.url).search}`;
-const filtered = pageHref(1) !== "/expenses";
+const implicitDefaultMonth = !filters.allTime && !filters.startDate && !filters.endDate;
+const effectiveFilters = implicitDefaultMonth ? { ...filters, ...currentMonthRange() } : filters;
+const { page, ...criteria } = effectiveFilters;
+const pageHref = (number: number) => expenseListHref(effectiveFilters, number);
+const exportHref = `/expenses/export.csv${new URL(expenseListHref(effectiveFilters, 1), Astro.url).search}`;
+const filtered = Boolean(
+  filters.search || filters.categoryId || filters.allTime || filters.sort !== "newest"
+    || (!implicitDefaultMonth && (filters.startDate || filters.endDate)),
+);
 let rows: Awaited<ReturnType<typeof listExpenses>> = [];
 let categories: Awaited<ReturnType<typeof listExpenseCategories>> = [];
+let summary: Awaited<ReturnType<typeof getExpenseSummary>> = { count: 0, totals: [] };
 let loadFailed = false;
 try {
   const db = createDb(env.DB);
-  [categories, rows] = await Promise.all([
+  [categories, rows, summary] = await Promise.all([
     listExpenseCategories(db, user.id, { includeArchived: true }),
     listExpenses(db, user.id, {
       ...criteria, limit: expensePageSize + 1, offset: (page - 1) * expensePageSize,
     }),
+    getExpenseSummary(db, user.id, criteria),
   ]);
 } catch {
   console.error({ message: "Could not load expenses", path: "/expenses" });
@@ -43,6 +52,22 @@ try {
 const expenses = rows.slice(0, expensePageSize);
 const hasNext = rows.length > expensePageSize && page < expenseMaxPage;
 const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+const periodLabel = filters.allTime ? "All time"
+  : implicitDefaultMonth ? "This month"
+    : filters.startDate && filters.endDate
+      ? dateFormatter.formatRange(
+        new Date(`${filters.startDate}T00:00:00Z`), new Date(`${filters.endDate}T00:00:00Z`),
+      )
+      : filters.startDate ? `From ${dateFormatter.format(new Date(`${filters.startDate}T00:00:00Z`))}`
+        : filters.endDate ? `Through ${dateFormatter.format(new Date(`${filters.endDate}T00:00:00Z`))}`
+          : "Current filters";
+const formatCurrency = (minor: number, currency: string) => {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(minor / 100);
+  } catch {
+    return `${formatDollars(minor)} ${currency}`;
+  }
+};
 ---
 
 <AppLayout title="Expenses | Quick Pantry">
@@ -64,7 +89,28 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
       </section>
     ) : null}
 
-    <ExpenseFilters filters={filters} categories={categories} />
+    <section aria-labelledby="expense-summary-heading" class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 rounded-lg border border-border bg-card px-5 py-4">
+      <div>
+        <h2 id="expense-summary-heading" class="text-sm font-medium text-muted-foreground">Confirmed expenses · {periodLabel}</h2>
+        {loadFailed ? (
+          <p role="status" class="mt-1 text-body text-muted-foreground">Summary unavailable. Try again to reload it.</p>
+        ) : summary.count === 0 ? (
+          <p class="mt-1 text-body text-muted-foreground">No confirmed expenses for this period.</p>
+        ) : (
+          <p class="mt-1 text-xl font-semibold tabular-nums text-card-foreground">
+            {summary.totals.map(({ currency, totalMinor }) => (
+              <span class="mr-4">{formatCurrency(totalMinor, currency)}</span>
+            ))}
+          </p>
+        )}
+      </div>
+      {!loadFailed && (
+        <p class="text-sm text-muted-foreground">
+          {summary.count} {summary.count === 1 ? "purchase" : "purchases"}
+        </p>
+      )}
+    </section>
+    <ExpenseFilters filters={effectiveFilters} categories={categories} implicitDefaultMonth={implicitDefaultMonth} />
     <ListResultsSummary clearHref={filtered ? "/expenses" : undefined} />
 
     {!loadFailed && (expenses.length === 0 ? (
@@ -77,7 +123,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
       </section>
     ) : (
       <ul aria-label="Expense results" role="list" class="space-y-3">
-        {expenses.map(({ id, merchant, purchaseDate, status, source, transactionTotalMinor }) => (
+        {expenses.map(({ id, merchant, purchaseDate, status, totalMinor }) => (
           <li>
             <a href={`/expenses/${encodeURIComponent(id)}`} class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-lg border border-border bg-card p-4 hover:border-input hover:bg-primary/5">
               <div class="min-w-0">
@@ -87,15 +133,15 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", ti
                     <time datetime={purchaseDate}>{dateFormatter.format(new Date(`${purchaseDate}T00:00:00Z`))}</time>
                   ) : "Date not entered"}
                 </p>
-                {(status === "draft" || source === "receipt") && (
+                {status === "draft" && (
                   <p class="mt-1 text-meta text-muted-foreground">
-                    {status === "draft" ? (source === "receipt" ? "Receipt draft" : "Draft") : "Receipt"}
+                    Draft
                   </p>
                 )}
               </div>
               <p class="text-right text-sm font-medium tabular-nums text-card-foreground">
-                {transactionTotalMinor === null ? "Total pending" : (
-                  <><span class="sr-only">Total: </span>{formatDollars(transactionTotalMinor)}</>
+                {totalMinor === null ? "Total pending" : (
+                  <><span class="sr-only">Total: </span>{formatDollars(totalMinor)}</>
                 )}
               </p>
             </a>

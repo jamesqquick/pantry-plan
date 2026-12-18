@@ -6,9 +6,10 @@ import { expenseSortLabels, type ExpenseListFilters } from "@/features/expenses/
 interface Props {
   filters: ExpenseListFilters;
   categories: { id: string; name: string; archivedAt: Date | null }[];
+  implicitDefaultMonth?: boolean;
 }
 
-const { filters, categories } = Astro.props;
+const { filters, categories, implicitDefaultMonth = false } = Astro.props;
 const categoryOptions = [{ value: "", label: "All categories" }];
 if (filters.categoryId && !categories.some(({ id }) => id === filters.categoryId)) {
   categoryOptions.push({ value: filters.categoryId, label: "Unavailable category" });
@@ -25,7 +26,7 @@ const sortOptions = Object.entries(expenseSortLabels).map(([value, label]) => ({
   searchField={{
     id: "expense-list-search",
     label: "Search expenses",
-    placeholder: "Item name or merchant",
+    placeholder: "Merchant or notes",
     search: filters.search ?? "",
     maxLength: 200,
   }}
@@ -39,7 +40,8 @@ const sortOptions = Object.entries(expenseSortLabels).map(([value, label]) => ({
         ))}
       </select>
     </div>
-    <DateRangePicker client:load startDate={filters.startDate} endDate={filters.endDate} />
+    <DateRangePicker client:load startDate={filters.startDate} endDate={filters.endDate}
+      allTime={filters.allTime} implicitDefaultMonth={implicitDefaultMonth} />
     <div class="grid min-w-0 gap-1">
       <label for="expense-filter-sort" class="text-sm font-medium">Sort by</label>
       <select id="expense-filter-sort" name="sort" class="select-control min-h-(--list-control-height) w-full min-w-0 bg-card px-3 text-body">

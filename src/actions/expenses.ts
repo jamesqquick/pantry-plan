@@ -3,7 +3,6 @@ import { ZodError } from "zod";
 import { type Db } from "@/db";
 import { DatabaseTimeoutError } from "@/lib/database-timeout";
 import { hasExpenseAccess } from "@/features/expenses/expense-access.server";
-import { ExpenseCalculationError } from "@/features/expenses/expense-totals";
 import {
   confirmExpense, createExpense, deleteExpense, editExpense, ExpenseError, getExpense, listExpenses,
 } from "@/features/expenses/expenses.server";
@@ -30,9 +29,6 @@ function expenseAction<Input, Result>(
       }
       if (error instanceof ZodError) {
         throw new ActionError({ code: "BAD_REQUEST", message: "Check the expense details and try again." });
-      }
-      if (error instanceof ExpenseCalculationError) {
-        throw new ActionError({ code: "BAD_REQUEST", message: error.message });
       }
       // D1 errors can include SQL parameters containing private purchase details.
       console.error(`Unexpected error in expenses.${operation}`);

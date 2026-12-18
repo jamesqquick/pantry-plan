@@ -13,12 +13,6 @@ export async function loadExpensePage(db: Db, userId: string, id: string | undef
   }
 }
 
-export function getEditableExpenseLine(expense: NonNullable<Awaited<ReturnType<typeof loadExpensePage>>>) {
-  const [line] = expense.lines;
-  if (expense.source !== "manual" || expense.status !== "confirmed" || expense.currency !== "USD"
-    || expense.lines.length !== 1 || !line?.isBusiness || line.lineTotalMinor == null
-    || line.quantityMicros != null || line.unitPriceMicros != null || line.unit != null
-    || line.adjustments != null || expense.reportedTotals != null
-    || Object.values(expense.sharedAdjustments ?? {}).some((amount) => amount !== 0)) return null;
-  return line;
+export function canEditExpense(expense: NonNullable<Awaited<ReturnType<typeof loadExpensePage>>>) {
+  return expense.currency === "USD" && (expense.status === "draft" || expense.totalMinor !== null);
 }

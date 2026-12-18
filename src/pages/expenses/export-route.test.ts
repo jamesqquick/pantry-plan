@@ -18,12 +18,9 @@ beforeEach(() => {
   db.sqlite.exec(`
     INSERT INTO user (id, name, email) VALUES
       ('cook', 'Cook', 'cook@example.test'), ('other', 'Other', 'other@example.test');
-    INSERT INTO Expense (id, userId, merchant, purchaseDate, status, currency) VALUES
-      ('purchase', 'cook', 'Market', '2026-12-01', 'confirmed', 'USD'),
-      ('foreign', 'other', 'Private Shop', '2026-12-01', 'confirmed', 'USD');
-    INSERT INTO ExpenseItem (id, expenseId, sortOrder, name, isBusiness, allocatedTotalMinor) VALUES
-      ('business', 'purchase', 0, 'Flour', 1, 1200),
-      ('foreign-line', 'foreign', 0, 'Private item', 1, 500);
+    INSERT INTO Expense (id, userId, merchant, purchaseDate, status, currency, totalMinor) VALUES
+      ('purchase', 'cook', 'Market', '2026-12-01', 'confirmed', 'USD', 1200),
+      ('foreign', 'other', 'Private Shop', '2026-12-01', 'confirmed', 'USD', 500);
   `);
 });
 
@@ -48,8 +45,10 @@ it("serves a no-store download from the current filters and owner's saved expens
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   expect(response.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
-  expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="quick-pantry-expenses.csv"');
-  expect(csv).toContain('"Market","Flour"');
+  expect(response.headers.get("Content-Disposition")).toMatch(
+    /^attachment; filename="quick-pantry-expenses-\d{8}-\d{6}-\d{3}Z\.csv"$/,
+  );
+  expect(csv).toContain('"2026-12-01","Market","Uncategorized","","12.00","USD"');
   expect(csv).not.toContain("Private Shop");
 });
 

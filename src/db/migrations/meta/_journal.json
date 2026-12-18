@@ -211,6 +211,13 @@
       "when": 1797363220263,
       "tag": "0029_good_shocker",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797521033109,
+      "tag": "0030_expense_level_expenses",
+      "breakpoints": true
     }
   ]
 }

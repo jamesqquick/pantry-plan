@@ -20,10 +20,9 @@ afterEach(() => {
 });
 
 function fillPurchase() {
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   fireEvent.change(screen.getByLabelText("Merchant"), { target: { value: "Mill" } });
   fireEvent.change(screen.getByLabelText("Purchase date"), { target: { value: "2026-12-01" } });
-  fireEvent.change(screen.getByLabelText("Total ($)"), { target: { value: "2445" } });
+  fireEvent.change(screen.getByLabelText("Purchase total ($)"), { target: { value: "2445" } });
 }
 
 it("finds existing categories and stages a new category until the expense is saved", async () => {
@@ -54,7 +53,7 @@ it("finds existing categories and stages a new category until the expense is sav
   await user.click(screen.getByRole("button", { name: "Save expense" }));
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     newCategoryName: "Market fees",
-    lines: [expect.objectContaining({ categoryId: null })],
+    categoryId: null,
   }));
 });
 
@@ -79,49 +78,42 @@ it("reserves archived names and only lets the expense keep its original archived
   await user.click(await screen.findByRole("option", { name: /Old market fees.*Archived/ }));
   await user.click(screen.getByRole("button", { name: "Save expense" }));
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    lines: [expect.objectContaining({ categoryId: "old" })],
+    categoryId: "old",
   }));
 });
 
-it("submits the entered total as one confirmed business line via the keyboard", async () => {
-  const user = userEvent.setup();
+it("submits one confirmed expense total without line-item details", async () => {
   save.mockResolvedValue(saved);
   render(<ManualExpenseForm categories={categories} />);
   fillPurchase();
   fireEvent.change(screen.getByLabelText(/^Notes/), { target: { value: "December flour" } });
-  expect(screen.queryByLabelText(/tax|discount|fees/i)).toBeNull();
-  await user.tab();
-  expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-  await user.keyboard("{Enter}");
+  expect(screen.queryByLabelText(/item|tax|discount|fees/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
 
   await waitFor(() => expect(softNavigate).toHaveBeenCalledWith("/expenses/expense-1"));
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     requestId: expect.any(String), merchant: "Mill", purchaseDate: "2026-12-01", currency: "USD",
-    source: "manual", status: "confirmed", notes: "December flour",
-    sharedAdjustments: { taxMinor: 0, discountMinor: 0, feesMinor: 0 },
-    lines: [{ name: "Bread flour", categoryId: null, lineTotalMinor: 2445, isBusiness: true }],
+    status: "confirmed", notes: "December flour", categoryId: null, totalMinor: 2445,
   }));
 });
 
-it("initializes from existing values, lets the user override the item name, and ignores repeat taps", async () => {
+it("initializes existing purchase values and ignores repeat submissions", async () => {
   vi.setSystemTime(new Date(2026, 11, 3, 23, 30));
   let finish!: (value: typeof saved) => void;
   save.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   render(<ManualExpenseForm categories={categories} initialExpense={{
-    itemName: "Flour", merchant: "Mill", purchaseDate: "2026-12-01", categoryId: "default-ingredients",
+    merchant: "Mill", purchaseDate: "2026-12-01", categoryId: "default-ingredients",
     totalMinor: 1250,
   }} />);
-  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "12.50");
+  expect(screen.getByLabelText("Purchase total ($)")).toHaveProperty("value", "12.50");
   expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-01");
-  expect(screen.getByLabelText("Name")).toHaveProperty("value", "Flour");
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   const button = screen.getByRole("button", { name: "Save expense" });
   const form = button.closest("form")!;
   fireEvent.click(button);
   fireEvent.submit(form);
   expect(screen.getByRole("button", { name: "Saving…" })).toHaveProperty("disabled", true);
   expect(save).toHaveBeenCalledOnce();
-  expect(save.mock.calls[0]?.[0].lines[0]).toMatchObject({ name: "Bread flour", categoryId: "default-ingredients" });
+  expect(save.mock.calls[0]?.[0]).toMatchObject({ totalMinor: 1250, categoryId: "default-ingredients" });
   finish(saved);
   await waitFor(() => expect(softNavigate).toHaveBeenCalledOnce());
 });
@@ -132,22 +124,21 @@ it("defaults the purchase date to today in local time", () => {
   expect(screen.getByLabelText("Purchase date")).toHaveProperty("value", "2026-12-03");
 });
 
-it("rejects a blank item name and keeps the purchase details", async () => {
+it("requires merchant details and keeps the entered total", async () => {
   render(<ManualExpenseForm categories={categories} />);
   fillPurchase();
-  const itemName = screen.getByLabelText("Name");
-  expect(itemName).toHaveProperty("required", true);
-  fireEvent.change(itemName, { target: { value: "   " } });
+  const merchant = screen.getByLabelText("Merchant");
+  fireEvent.change(merchant, { target: { value: "   " } });
   fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("Enter a name.");
-  expect(screen.getByLabelText("Total ($)")).toHaveProperty("value", "24.45");
+  expect((await screen.findByRole("alert")).textContent).toBe("Enter the merchant name.");
+  expect(screen.getByLabelText("Purchase total ($)")).toHaveProperty("value", "24.45");
   expect(save).not.toHaveBeenCalled();
 });
 
 it("fills cents first, rejects non-digit input and unsafe totals, and supports correction", async () => {
   const user = userEvent.setup();
   render(<ManualExpenseForm categories={categories} />);
-  const amount = screen.getByLabelText("Total ($)");
+  const amount = screen.getByLabelText("Purchase total ($)");
   expect(amount).toHaveProperty("value", "00.00");
   expect(amount).toHaveProperty("inputMode", "numeric");
   await user.click(amount);
@@ -172,7 +163,7 @@ it("fills cents first, rejects non-digit input and unsafe totals, and supports c
 it("keeps the caret on the edited digit when correcting dollars or cents", async () => {
   const user = userEvent.setup();
   render(<ManualExpenseForm categories={categories} />);
-  const amount = screen.getByLabelText<HTMLInputElement>("Total ($)");
+  const amount = screen.getByLabelText<HTMLInputElement>("Purchase total ($)");
   await user.type(amount, "1234");
   expect(amount.selectionStart).toBe(5);
 
@@ -192,7 +183,7 @@ it("keeps the caret on the edited digit when correcting dollars or cents", async
 it("requires an entered total and preserves it if the purchase date is invalid", async () => {
   render(<ManualExpenseForm categories={categories} />);
   fillPurchase();
-  const amount = screen.getByLabelText("Total ($)");
+  const amount = screen.getByLabelText("Purchase total ($)");
   const date = screen.getByLabelText("Purchase date");
   const form = screen.getByRole("button", { name: "Save expense" }).closest("form")!;
   fireEvent.change(amount, { target: { value: "" } });
@@ -222,25 +213,54 @@ it("retains input and the same create request ID after a failed save", async () 
   expect(save.mock.calls[0]?.[0]).toEqual(save.mock.calls[1]?.[0]);
 });
 
-it("preserves the edited name on failure and opens the same expense after saving changes", async () => {
+it("preserves edited purchase values on failure and opens the same expense after saving changes", async () => {
   const edit = vi.mocked(actions.expenses.edit);
   edit.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce({
     data: { id: "expense-1", revision: "new-revision" }, error: undefined,
   });
   render(<ManualExpenseForm categories={categories}
-    initialExpense={{ itemName: "Flour", merchant: "Mill", totalMinor: 1250, purchaseDate: "2026-12-01" }}
-    editing={{ id: "expense-1", revision: "old-revision", lineId: "line-1" }}
+    initialExpense={{ merchant: "Mill", totalMinor: 1250, purchaseDate: "2026-12-01" }}
+    editing={{ id: "expense-1", revision: "old-revision", status: "confirmed" }}
   />);
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bread flour" } });
   fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
-  expect(screen.getByLabelText("Name")).toHaveProperty("value", "Bread flour");
   expect(softNavigate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
   await waitFor(() => expect(softNavigate).toHaveBeenCalledWith("/expenses/expense-1"));
   expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({
     id: "expense-1", revision: "old-revision",
-    lines: [expect.objectContaining({ id: "line-1", name: "Bread flour", lineTotalMinor: 1250 })],
+    totalMinor: 1250, merchant: "Mill",
+  }));
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("saves incomplete draft edits without confirming the draft", async () => {
+  const edit = vi.mocked(actions.expenses.edit);
+  edit.mockResolvedValue({
+    data: { id: "draft-1", revision: "new-revision" }, error: undefined,
+  });
+  render(<ManualExpenseForm categories={categories}
+    initialExpense={{ merchant: null, purchaseDate: null, totalMinor: null, currency: "USD" }}
+    editing={{ id: "draft-1", revision: "old-revision", status: "draft" }}
+  />);
+
+  const merchant = screen.getByLabelText("Merchant");
+  const purchaseDate = screen.getByLabelText("Purchase date");
+  const total = screen.getByLabelText("Purchase total ($)");
+  expect(merchant).not.toHaveProperty("required", true);
+  expect(purchaseDate).not.toHaveProperty("required", true);
+  expect(total).not.toHaveProperty("required", true);
+  expect(purchaseDate).toHaveProperty("value", "");
+
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+  await waitFor(() => expect(softNavigate).toHaveBeenCalledWith("/expenses/draft-1"));
+  expect(edit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: "draft-1",
+    revision: "old-revision",
+    merchant: null,
+    purchaseDate: null,
+    totalMinor: null,
   }));
   expect(save).not.toHaveBeenCalled();
 });
