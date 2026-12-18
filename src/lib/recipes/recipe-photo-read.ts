@@ -1,9 +1,13 @@
 import { ALLOWED_RECIPE_IMAGE_TYPES } from "@/features/parse/parse.schemas";
 
 export function recipeReadNotFound({ head = false, page = false } = {}) {
-  const headers = new Headers({ "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" });
-  if (page) headers.set("X-Robots-Tag", "noindex");
-  return new Response(head ? null : "Not found", { status: 404, headers });
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  if (page) {
+    headers.set("X-Robots-Tag", "noindex");
+  } else {
+    headers.set("Content-Type", "text/plain; charset=utf-8");
+  }
+  return new Response(page || head ? null : "Not found", { status: 404, headers });
 }
 
 export function recipePhotoHeaders(object: R2Object) {

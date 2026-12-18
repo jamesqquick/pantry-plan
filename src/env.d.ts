@@ -1,5 +1,9 @@
 /// <reference types="astro/client" />
 
+declare module "virtual:page-routes" {
+  export const pageRoutes: ReadonlySet<string>;
+}
+
 /**
  * Runtime secrets configured in Cloudflare and locally via .dev.vars.
  */

@@ -17,7 +17,7 @@ const user = Astro.locals.user;
 if (!user) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
 Astro.response.headers.set("Cache-Control", "private, no-store");
 const expense = await loadExpensePage(createDb(env.DB), user.id, Astro.params.id);
-if (!expense) return new Response("Expense not found", { status: 404, headers: Astro.response.headers });
+if (!expense) return new Response(null, { status: 404, headers: Astro.response.headers });
 const receipt = await getExpenseReceipt(createDb(env.DB), user.id, expense.id);
 
 const title = expense.merchant || "Expense";

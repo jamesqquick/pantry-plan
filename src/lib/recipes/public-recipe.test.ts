@@ -116,11 +116,11 @@ function legacyPhoto(userId?: string, id = "private-recipe-id", init?: RequestIn
 async function expectNotFound(response: Response, { page = false, head = false } = {}) {
   expect(response.status).toBe(404);
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  expect(response.headers.get("content-type")).toBe(page ? null : "text/plain; charset=utf-8");
   expect(response.headers.get("x-robots-tag")).toBe(page ? "noindex" : null);
   expect(response.headers.has("location")).toBe(false);
   expect(response.headers.has("etag")).toBe(false);
-  expect(await response.text()).toBe(head ? "" : "Not found");
+  expect(await response.text()).toBe(page || head ? "" : "Not found");
 }
 
 describe("public recipe page", () => {

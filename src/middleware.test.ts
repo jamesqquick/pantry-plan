@@ -17,6 +17,9 @@ import { onRequest } from "./middleware";
 import { ALL } from "./pages/api/auth/[...all]";
 
 const runtime = vi.hoisted(() => ({ env: {} as Cloudflare.Env }));
+vi.mock("virtual:page-routes", () => ({
+  pageRoutes: new Set(["/expenses", "/expenses/new", "/expenses/[id]", "/expenses/[id]/edit", "/expenses/future-page"]),
+}));
 vi.mock("cloudflare:workers", () => ({ env: runtime.env }));
 vi.mock("astro:middleware", () => ({
   defineMiddleware: (middleware: MiddlewareHandler) => middleware,
@@ -119,17 +122,29 @@ describe("browser session middleware", () => {
     expect(await onRequest(context, next)).toBe(rendered);
   });
 
-  it.each(["/expenses", "/expenses/", "/expenses/new", "/expenses/purchase", "/expenses/purchase/edit"])(
+  it.each([
+    ["/expenses", "/expenses", null],
+    ["/expenses/", "/expenses", null],
+    ["/expenses/new", "/expenses/new", null],
+    ["/expenses/purchase", "/expenses/[id]", null],
+    ["/expenses/purchase/edit", "/expenses/[id]/edit", null],
+    ["/expenses/future-page", "/expenses/future-page", null],
+    ["/expenses/export.csv", "/expenses/export.csv", "Not found"],
+    ["/expenses/purchase/receipt", "/expenses/[id]/receipt", "Not found"],
+  ])(
     "blocks %s before rendering for a signed-in account without the flag",
-    async (path) => {
+    async (path, routePattern, body) => {
       const cookie = await signUp();
       const getBooleanValue = vi.fn(async () => false);
       Object.assign(runtime.env, { FLAGS: { getBooleanValue } });
       const { context, next } = request(path, { headers: { cookie } });
+      Object.assign(context, { routePattern });
       const response = await onRequest(context, next);
 
       expect(response).toMatchObject({ status: 404 });
       expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
+      if (body === null) expect(response?.body).toBeNull();
+      else expect(await response?.text()).toBe(body);
       expect(next).not.toHaveBeenCalled();
       expect(getBooleanValue).toHaveBeenCalledWith("expense-tracking", false, { email: account.email });
     },

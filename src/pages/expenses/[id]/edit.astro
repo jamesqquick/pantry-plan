@@ -16,7 +16,7 @@ if (!user) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pat
 Astro.response.headers.set("Cache-Control", "private, no-store");
 const db = createDb(env.DB);
 const expense = await loadExpensePage(db, user.id, Astro.params.id);
-if (!expense) return new Response("Expense not found", { status: 404, headers: Astro.response.headers });
+if (!expense) return new Response(null, { status: 404, headers: Astro.response.headers });
 const detailUrl = `/expenses/${encodeURIComponent(expense.id)}`;
 if (!canEditExpense(expense)) return Astro.redirect(detailUrl);
 const categories = (await listExpenseCategories(db, user.id, { includeArchived: true }))
