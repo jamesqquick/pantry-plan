@@ -44,6 +44,9 @@ package-lock.json
 # Local git worktree directories
 /.worktrees/
 
+# Local documentation
+/docs/
+
 # Cursor scratch plans
 /.cursor/plans/
 
